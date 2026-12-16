@@ -17,4 +17,4 @@ Logs: `/tmp/relay.log`, `/tmp/bridge.log`.
 ## Limits
 - Untested on real hardware; the @yume-chan reverse API may differ by version.
 - scrcpy is not in this page. app.webadb.com has scrcpy, but only one tab can own the USB device, so it can't run alongside gnirehtet.
-- A Codespace cannot see USB devices; native `scrcpy`/`adb` there only help with network ADB.
+- scrcpy v5.1 (official Linux build incl. adb) is bundled in `vendor/` and installed by `setup.sh`. The project publishes no .deb. A Codespace cannot see USB devices, so native scrcpy only works with network ADB.
