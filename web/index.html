@@ -1,0 +1,38 @@
+<!doctype html><meta charset=utf-8><title>WebADB + gnirehtet</title>
+<body style="font-family:sans-serif;max-width:640px;margin:2em auto">
+<h2>WebADB → gnirehtet (reverse tether via Codespace)</h2>
+<p>1) Install the gnirehtet APK on the phone (<code>com.genymobile.gnirehtet</code>). 2) Connect over USB (Chrome/Edge, no local adb server running). 3) Click Start.</p>
+<button id=c>Connect USB</button> <button id=s disabled>Start gnirehtet</button>
+<p><b>scrcpy:</b> use <a href="https://app.webadb.com/" target=_blank>app.webadb.com</a> (has built-in scrcpy) — close it before using this page; only one tab can hold the USB device.</p>
+<pre id=log></pre>
+<script type=module>
+import { Adb, AdbDaemonTransport } from "https://esm.sh/@yume-chan/adb";
+import { AdbDaemonWebUsbDeviceManager } from "https://esm.sh/@yume-chan/adb-daemon-webusb";
+import AdbWebCredentialStore from "https://esm.sh/@yume-chan/adb-credential-web";
+const log = m => document.getElementById('log').textContent += m + "\n";
+let adb;
+c.onclick = async () => {
+  const dev = await AdbDaemonWebUsbDeviceManager.BROWSER.requestDevice();
+  const conn = await dev.connect();
+  const transport = await AdbDaemonTransport.authenticate({
+    serial: dev.serial, connection: conn, credentialStore: new AdbWebCredentialStore() });
+  adb = new Adb(transport); log("connected: " + dev.name); s.disabled = false;
+};
+s.onclick = async () => {
+  const wsUrl = location.origin.replace(/^http/, 'ws').replace(/-8080\./, '-8081.'); // codespaces port-forward URL
+  const handler = async (socket) => {
+    const ws = new WebSocket(wsUrl); ws.binaryType = 'arraybuffer';
+    await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; });
+    const w = socket.writable.getWriter();
+    ws.onmessage = e => w.write(new Uint8Array(e.data));
+    ws.onclose = () => w.close().catch(()=>{});
+    socket.readable.pipeTo(new WritableStream({ write: c => ws.send(c), close: () => ws.close() })).catch(()=>ws.close());
+  };
+  try { await adb.reverse.add("localabstract:gnirehtet", handler); }
+  catch { await adb.reverse.add("localabstract:gnirehtet", "tcp:31416", handler); }
+  log("reverse tunnel up");
+  await adb.subprocess.noneProtocol.spawnWait(
+    "am broadcast -a com.genymobile.gnirehtet.START -n com.genymobile.gnirehtet/.GnirehtetControlReceiver --esa dnsServers 8.8.8.8");
+  log("gnirehtet started — accept the VPN prompt on the phone");
+};
+</script>
