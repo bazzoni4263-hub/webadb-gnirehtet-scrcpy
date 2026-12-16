@@ -1,10 +1,20 @@
 # webadb-gnirehtet-scrcpy
-Reverse-tether a USB phone through a GitHub Codespace, using WebADB (WebUSB) in your browser.
 
-Flow: phone `localabstract:gnirehtet` → adb reverse (WebADB in browser) → WebSocket (port 8081) → `bridge/server.js` → `gnirehtet relay` (31416) in the Codespace.
+Reverse-tether a USB phone through a GitHub Codespace using WebADB (WebUSB) in your browser.
 
-1. Open in Codespaces (runs `setup.sh`, `start.sh`). Set port 8081 to **Public** if the WebSocket won't connect.
-2. Open forwarded port 8080 in Chrome/Edge. Connect, then Start.
-3. scrcpy: use https://app.webadb.com (built-in scrcpy). Native `scrcpy` is installed in the Codespace but a Codespace can't see your USB device.
+```
+phone gnirehtet app -> localabstract:gnirehtet -> WebADB reverse tunnel (your browser)
+  -> wss://<codespace>-8080.app.github.dev/ws -> bridge/server.js -> gnirehtet relay :31416 (Codespace)
+```
 
-Status: untested against real hardware; Tango (@yume-chan) reverse API may differ by version.
+## Use
+1. Open the repo in a Codespace. `setup.sh` installs the relay; `start.sh` launches relay + bridge on every start.
+2. Open forwarded port **8080** in Chrome/Edge (single port, no public-port setting needed).
+3. Connect USB -> Install gnirehtet app -> Start gnirehtet. Accept the VPN prompt. Keep the tab open.
+
+Logs: `/tmp/relay.log`, `/tmp/bridge.log`.
+
+## Limits
+- Untested on real hardware; the @yume-chan reverse API may differ by version.
+- scrcpy is not in this page. app.webadb.com has scrcpy, but only one tab can own the USB device, so it can't run alongside gnirehtet.
+- A Codespace cannot see USB devices; native `scrcpy`/`adb` there only help with network ADB.

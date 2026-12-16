@@ -1,38 +1,76 @@
-<!doctype html><meta charset=utf-8><title>WebADB + gnirehtet</title>
-<body style="font-family:sans-serif;max-width:640px;margin:2em auto">
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>WebADB + gnirehtet</title>
+<body style="font-family:sans-serif;max-width:680px;margin:2em auto;padding:0 1em">
 <h2>WebADB → gnirehtet (reverse tether via Codespace)</h2>
-<p>1) Install the gnirehtet APK on the phone (<code>com.genymobile.gnirehtet</code>). 2) Connect over USB (Chrome/Edge, no local adb server running). 3) Click Start.</p>
-<button id=c>Connect USB</button> <button id=s disabled>Start gnirehtet</button>
-<p><b>scrcpy:</b> use <a href="https://app.webadb.com/" target=_blank>app.webadb.com</a> (has built-in scrcpy) — close it before using this page; only one tab can hold the USB device.</p>
-<pre id=log></pre>
+<ol>
+<li>Plug in the phone (USB debugging on). Use Chrome/Edge. Close any local <code>adb</code> server and other WebADB tabs.</li>
+<li><button id=c>Connect USB</button></li>
+<li><button id=i disabled>Install gnirehtet app</button> (skip if already installed)</li>
+<li><button id=s disabled>Start gnirehtet</button> <button id=x disabled>Stop</button> — accept the VPN prompt on the phone. Keep this tab open.</li>
+</ol>
+<p><b>scrcpy:</b> not in this page. app.webadb.com has it, but it needs its own USB session, so it can't run at the same time as this tab.</p>
+<pre id=log style="background:#eee;padding:8px;white-space:pre-wrap"></pre>
 <script type=module>
 import { Adb, AdbDaemonTransport } from "https://esm.sh/@yume-chan/adb";
 import { AdbDaemonWebUsbDeviceManager } from "https://esm.sh/@yume-chan/adb-daemon-webusb";
 import AdbWebCredentialStore from "https://esm.sh/@yume-chan/adb-credential-web";
-const log = m => document.getElementById('log').textContent += m + "\n";
+const $ = id => document.getElementById(id);
+const log = m => { $('log').textContent += m + "\n"; console.log(m); };
+const BCAST = "am broadcast -a com.genymobile.gnirehtet.";
+const CMP = " -n com.genymobile.gnirehtet/.GnirehtetControlReceiver";
 let adb;
-c.onclick = async () => {
-  const dev = await AdbDaemonWebUsbDeviceManager.BROWSER.requestDevice();
-  const conn = await dev.connect();
-  const transport = await AdbDaemonTransport.authenticate({
-    serial: dev.serial, connection: conn, credentialStore: new AdbWebCredentialStore() });
-  adb = new Adb(transport); log("connected: " + dev.name); s.disabled = false;
+
+async function readAll(p) {
+  let out = ""; const dec = new TextDecoder(); const r = (p.output ?? p.stdout).getReader();
+  for (;;) { const { done, value } = await r.read(); if (done) break; out += dec.decode(value); }
+  return out;
+}
+async function sh(cmd) { return readAll(await adb.subprocess.noneProtocol.spawn(cmd)); }
+
+$('c').onclick = async () => {
+  try {
+    if (!AdbDaemonWebUsbDeviceManager.BROWSER) return log("WebUSB not supported: use Chrome/Edge.");
+    const dev = await AdbDaemonWebUsbDeviceManager.BROWSER.requestDevice();
+    if (!dev) return log("no device selected");
+    const conn = await dev.connect();
+    const transport = await AdbDaemonTransport.authenticate({
+      serial: dev.serial, connection: conn, credentialStore: new AdbWebCredentialStore() });
+    adb = new Adb(transport);
+    log("connected: " + dev.name + " (approve the debugging prompt on the phone if shown)");
+    $('i').disabled = $('s').disabled = $('x').disabled = false;
+  } catch (e) { log("connect failed: " + e + " — is another adb/WebADB tab holding the device?"); }
 };
-s.onclick = async () => {
-  const wsUrl = location.origin.replace(/^http/, 'ws').replace(/-8080\./, '-8081.'); // codespaces port-forward URL
+
+$('i').onclick = async () => {
+  try {
+    const buf = new Uint8Array(await (await fetch('/gnirehtet.apk')).arrayBuffer());
+    log("installing APK (" + buf.length + " bytes)…");
+    const p = await adb.subprocess.noneProtocol.spawn("pm install -S " + buf.length);
+    const w = p.stdin.getWriter(); await w.write(buf); await w.close();
+    log("install: " + (await readAll(p)).trim());
+  } catch (e) { log("install failed: " + e + " — sideload tools/**/gnirehtet.apk manually."); }
+};
+
+$('s').onclick = async () => {
+  const wsUrl = location.origin.replace(/^http/, 'ws') + '/ws';
   const handler = async (socket) => {
     const ws = new WebSocket(wsUrl); ws.binaryType = 'arraybuffer';
-    await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; });
+    try { await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(new Error('ws failed')); }); }
+    catch (e) { log("bridge websocket failed: " + e.message); try { socket.close?.(); } catch {} return; }
     const w = socket.writable.getWriter();
-    ws.onmessage = e => w.write(new Uint8Array(e.data));
-    ws.onclose = () => w.close().catch(()=>{});
-    socket.readable.pipeTo(new WritableStream({ write: c => ws.send(c), close: () => ws.close() })).catch(()=>ws.close());
+    ws.onmessage = e => w.write(new Uint8Array(e.data)).catch(() => ws.close());
+    ws.onclose = () => w.close().catch(() => {});
+    socket.readable.pipeTo(new WritableStream({
+      write: c => ws.send(c), close: () => ws.close(), abort: () => ws.close() })).catch(() => ws.close());
   };
-  try { await adb.reverse.add("localabstract:gnirehtet", handler); }
-  catch { await adb.reverse.add("localabstract:gnirehtet", "tcp:31416", handler); }
-  log("reverse tunnel up");
-  await adb.subprocess.noneProtocol.spawnWait(
-    "am broadcast -a com.genymobile.gnirehtet.START -n com.genymobile.gnirehtet/.GnirehtetControlReceiver --esa dnsServers 8.8.8.8");
-  log("gnirehtet started — accept the VPN prompt on the phone");
+  try {
+    try { await adb.reverse.add("localabstract:gnirehtet", handler); }
+    catch (e1) { log("reverse.add(addr, handler) failed (" + e1 + "), trying 3-arg form"); await adb.reverse.add("localabstract:gnirehtet", "tcp:31416", handler); }
+    log("reverse tunnel up");
+    log((await sh(BCAST + "START" + CMP + " --esa dnsServers 8.8.8.8")).trim());
+    log("gnirehtet started — accept the VPN dialog on the phone");
+  } catch (e) { log("start failed: " + e); }
 };
+
+$('x').onclick = async () => { try { log((await sh(BCAST + "STOP" + CMP)).trim()); } catch (e) { log("stop failed: " + e); } };
 </script>
