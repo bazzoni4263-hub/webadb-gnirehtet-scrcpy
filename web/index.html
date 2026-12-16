@@ -4,7 +4,7 @@
 <h2>WebADB → gnirehtet (reverse tether via Codespace)</h2>
 <ol>
 <li>Plug in the phone (USB debugging on). Use Chrome/Edge. Close any local <code>adb</code> server and other WebADB tabs.</li>
-<li><button id=c>Connect USB</button></li>
+<li><button id=c>Pair new USB device</button><div id=paired style="margin:6px 0"></div></li>
 <li><button id=i disabled>Install gnirehtet app</button> (skip if already installed)</li>
 <li><button id=s disabled>Start gnirehtet</button> <button id=x disabled>Stop</button> — accept the VPN prompt on the phone. Keep this tab open.</li>
 </ol>
@@ -27,19 +27,47 @@ async function readAll(p) {
 }
 async function sh(cmd) { return readAll(await adb.subprocess.noneProtocol.spawn(cmd)); }
 
-$('c').onclick = async () => {
+const mgr = AdbDaemonWebUsbDeviceManager.BROWSER;
+async function connectDevice(dev) {
   try {
-    if (!AdbDaemonWebUsbDeviceManager.BROWSER) return log("WebUSB not supported: use Chrome/Edge.");
-    const dev = await AdbDaemonWebUsbDeviceManager.BROWSER.requestDevice();
-    if (!dev) return log("no device selected");
+    log("opening " + dev.name + " …");
     const conn = await dev.connect();
+    log("authenticating — look at the phone and tap Allow USB debugging");
     const transport = await AdbDaemonTransport.authenticate({
       serial: dev.serial, connection: conn, credentialStore: new AdbWebCredentialStore() });
     adb = new Adb(transport);
-    log("connected: " + dev.name + " (approve the debugging prompt on the phone if shown)");
+    log("connected: " + dev.name);
     $('i').disabled = $('s').disabled = $('x').disabled = false;
-  } catch (e) { log("connect failed: " + e + " — is another adb/WebADB tab holding the device?"); }
+  } catch (e) {
+    log("connect failed: " + e);
+    log("Tips: close other WebADB tabs and any local adb (run `adb kill-server`); on Windows install the WinUSB/Google USB driver (Zadig); unplug/replug and retry.");
+  }
+}
+async function listPaired() {
+  const box = $('paired'); box.textContent = "";
+  if (!mgr) return;
+  const devs = await mgr.getDevices();
+  devs.forEach(d => {
+    const b = document.createElement('button');
+    b.textContent = "Connect " + d.name + " (" + d.serial + ")";
+    b.onclick = () => connectDevice(d);
+    box.appendChild(b); box.appendChild(document.createElement('br'));
+  });
+  if (!devs.length) box.textContent = "No paired devices yet.";
+}
+if (window.top !== window.self) log("WARNING: this page is inside an iframe/preview. WebUSB is blocked there. Open the forwarded URL in its own Chrome/Edge tab.");
+if (!mgr) log("WebUSB unavailable: use desktop Chrome/Edge (or Chrome on Android) over https.");
+$('c').onclick = async () => {   // must be a direct click: browsers require a user gesture to pair
+  try {
+    const dev = await mgr.requestDevice();
+    if (!dev) return log("no device selected (is USB debugging on, and is the phone plugged in with a data cable?)");
+    await listPaired();
+    await connectDevice(dev);
+  } catch (e) { log("pairing failed: " + e); }
 };
+navigator.usb?.addEventListener('connect', listPaired);
+navigator.usb?.addEventListener('disconnect', () => { log("USB device unplugged"); listPaired(); });
+listPaired();
 
 $('i').onclick = async () => {
   try {
