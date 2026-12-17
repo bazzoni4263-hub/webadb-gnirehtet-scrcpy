@@ -16,7 +16,7 @@ button{cursor:pointer} button:disabled{cursor:default}
 @media(max-width:700px){body{flex-direction:column}#nav{width:auto;height:auto;position:static;display:flex;flex-wrap:wrap}}
 </style>
 <body>
-<div id=nav><h1>WebADB</h1><a data-nav="connect">Connection</a><a data-nav="scrcpy">Scrcpy</a><a data-nav="files">File Manager</a><a data-nav="shell">Shell</a><a data-nav="apk">Install APK</a><a data-nav="logcat">Logcat</a><a data-nav="info">Device Info</a><a data-nav="frame">Framebuffer</a><a data-nav="bug">Bug Report</a><a data-nav="power">Power</a><a data-nav="tcp">TCP/IP</a><a data-nav="reverse">Reverse Tunnels</a><a data-nav="gnirehtet">gnirehtet</a><a data-nav="csterm">Codespace Terminal</a></div>
+<div id=nav><h1>WebADB</h1><a data-nav="connect">Connection</a><a data-nav="scrcpy">Scrcpy</a><a data-nav="files">File Manager</a><a data-nav="shell">Shell</a><a data-nav="apk">Install APK</a><a data-nav="logcat">Logcat</a><a data-nav="info">Device Info</a><a data-nav="frame">Framebuffer</a><a data-nav="bug">Bug Report</a><a data-nav="power">Power</a><a data-nav="tcp">TCP/IP</a><a data-nav="packets">Packet Log</a><a data-nav="reverse">Reverse Tunnels</a><a data-nav="gnirehtet">gnirehtet</a><a data-nav="csterm">Codespace Terminal</a></div>
 <div id=main>
 <section data-tab=connect><h2>Connection</h2><div class=box>
 <p>Phone: USB debugging on, unlocked, USB mode File transfer. Use Chrome/Edge in its own tab.</p>
@@ -122,6 +122,17 @@ Filter (regex) <input id=lcfilter style="width:25%"> <label><input type=checkbox
 <button id=tcp-refresh disabled>Refresh</button> Port <input id=tcpport value=5555 style="width:70px">
 <button id=tcp-set disabled>Enable</button> <button id=tcp-off disabled>Disable</button>
 <pre id=tcpinfo></pre><small>Enabling restarts adbd and drops the USB connection; reconnect afterwards.</small></div></section>
+
+<section data-tab=packets><h2>Packet Log</h2><div class=box>
+<label><input type=checkbox id=pkcap checked> Capture</label>
+Command <select id=pkcmd><option value="">all</option><option>CNXN</option><option>AUTH</option><option>OPEN</option><option>OKAY</option><option>WRTE</option><option>CLSE</option></select>
+Direction <select id=pkdir><option value="">both</option><option value=in>in (device to host)</option><option value=out>out (host to device)</option></select>
+Search <input id=pktext style="width:20%"> <label><input type=checkbox id=pkscroll checked> auto-scroll</label>
+<button id=pkclear>Clear</button><button id=pksave>Save JSON</button><br>
+<small id=pkcount></small><br>
+<small>Capture starts when you pair a device, so the connection handshake is included: the device sends AUTH TOKEN, the host replies AUTH SIGNATURE, then AUTH RSAPUBLICKEY, and the phone's Allow prompt appears; after you tap Allow the device sends CNXN. Click a row for a hex dump (first 256 bytes of each packet are kept).</small></div>
+<div id=pkwrap style="max-height:320px;overflow:auto;border:1px solid #ccc"><table style="border-collapse:collapse;width:100%"><thead><tr style="text-align:left;background:#f3f3f3;position:sticky;top:0"><th>Time (s)</th><th>Dir</th><th>Cmd</th><th>arg0</th><th>arg1</th><th>Len</th><th>Payload</th></tr></thead><tbody id=pkbody></tbody></table></div>
+<pre id=pkdetail style="background:#f6f6f6;padding:8px;max-height:240px;overflow:auto;margin-top:6px;font-size:12px"></pre></section>
 
 <section data-tab=reverse><h2>Reverse Tunnels</h2><div class=box>
 <button id=rvl disabled>Refresh</button> <button id=rvall disabled>Remove all</button>

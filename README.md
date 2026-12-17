@@ -44,8 +44,9 @@ The page has a left sidebar like app.webadb.com. Everything shares one USB conne
 10. **Bug Report**: generates and downloads a bugreport (.zip or .txt).
 11. **Power**: reboot, recovery, bootloader, fastbootd, sideload, EDL, Samsung Odin, power off; power/volume/home/back/recents keys, notifications, unlock swipe.
 12. **TCP/IP**: show listen addresses and Wi-Fi IP, enable/disable wireless adb.
-13. **Reverse Tunnels**: list/remove tunnels (gnirehtet and scrcpy use them).
-14. **Codespace Terminal**: shell in the Codespace; token from `cat /tmp/term-token`.
+13. **Packet Log**: every ADB protocol packet in and out (CNXN/AUTH/OPEN/OKAY/WRTE/CLSE) with filters, hex dump and JSON export. Capture starts at pairing, so it shows the auth handshake: if the phone never shows the Allow prompt, check whether an `AUTH` packet with the public key was sent.
+14. **Reverse Tunnels**: list/remove tunnels (gnirehtet and scrcpy use them).
+15. **Codespace Terminal**: shell in the Codespace; token from `cat /tmp/term-token`.
 
 ### Rebuilding the page code (only if you edit `src/main.ts`)
 ```bash

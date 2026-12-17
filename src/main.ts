@@ -29,7 +29,7 @@ const withTimeout = <T,>(p: Promise<T>, ms: number, msg: string) =>
 async function connectDevice(dev: AdbDaemonWebUsbDevice) {
   try {
     log("opening " + dev.name + " ...");
-    const conn = await dev.connect();
+    const conn = logConnection(await dev.connect());
     log("USB opened. Waiting for phone: unlock it and tap ALLOW on the USB debugging prompt (60s)...");
     const transport = await withTimeout(
       AdbDaemonTransport.authenticate({ serial: dev.serial, connection: conn, credentialStore: new AdbWebCredentialStore() }),
@@ -720,3 +720,57 @@ $("rvall").onclick = async () => { if (confirm("Remove ALL reverse tunnels (incl
 // refresh info tabs after connect
 const prevOnConnect = (window as any).__fmOnConnect;
 (window as any).__fmOnConnect = () => { prevOnConnect?.(); deviceInfo(); tcpRefresh(); rvList(); };
+
+// ======== packet log (ADB protocol packets, like app.webadb.com/packet-log) ========
+type Pkt = { t: number; dir: "in" | "out"; cmd: string; a0: number; a1: number; len: number; head: Uint8Array };
+let pkts: Pkt[] = []; let pkTotal = 0; let pkDirty = false; let pkSel: Pkt | undefined;
+const cmdName = (c: number) => String.fromCharCode(c & 255, (c >> 8) & 255, (c >> 16) & 255, (c >> 24) & 255);
+const AUTH_NAMES: Record<number, string> = { 1: "TOKEN (device asks host to sign)", 2: "SIGNATURE (host answers)", 3: "RSAPUBLICKEY (host offers its key -> phone shows Allow prompt)" };
+let pkAuthNote = "";
+function recordPacket(dir: "in" | "out", p: any) {
+  if (!p) return;
+  pkTotal++;
+  const cmd = cmdName(p.command >>> 0);
+  const payload: Uint8Array = p.payload instanceof Uint8Array ? p.payload : new Uint8Array(0);
+  if (cmd === "AUTH") pkAuthNote = (dir === "in" ? "device -> host: " : "host -> device: ") + (AUTH_NAMES[p.arg0] ?? "type " + p.arg0);
+  if (cmd === "CNXN") pkAuthNote = (dir === "in" ? "device accepted connection (CNXN). Authorized." : "host sent CNXN");
+  if (!($("pkcap") as HTMLInputElement).checked) return;
+  pkts.push({ t: Date.now(), dir, cmd, a0: p.arg0 >>> 0, a1: p.arg1 >>> 0, len: payload.length, head: payload.slice(0, 256) });
+  if (pkts.length > 5000) pkts = pkts.slice(-4000);
+  if (!pkDirty) { pkDirty = true; requestAnimationFrame(pkRender); }
+}
+function logConnection(conn: any) {
+  try {
+    const rd = conn.readable.pipeThrough(new TransformStream({ transform(p: any, c: any) { try { recordPacket("in", p); } catch {} c.enqueue(p); } }));
+    const ts = new TransformStream({ transform(p: any, c: any) { try { recordPacket("out", p?.value); } catch {} c.enqueue(p); } });
+    ts.readable.pipeTo(conn.writable).catch(() => {});
+    return { readable: rd, writable: ts.writable };
+  } catch (e) { log("packet log disabled: " + e); return conn; }
+}
+const hexdump = (b: Uint8Array) => { let o = ""; for (let i = 0; i < b.length; i += 16) { const r = b.subarray(i, i + 16); o += i.toString(16).padStart(4, "0") + "  " + [...r].map(x => x.toString(16).padStart(2, "0")).join(" ").padEnd(48) + " " + [...r].map(x => x >= 32 && x < 127 ? String.fromCharCode(x) : ".").join("") + "\n"; } return o; };
+const asciiOf = (b: Uint8Array) => [...b.subarray(0, 60)].map(x => x >= 32 && x < 127 ? String.fromCharCode(x) : ".").join("");
+function pkVisible() {
+  const c = ($("pkcmd") as HTMLSelectElement).value, d = ($("pkdir") as HTMLSelectElement).value, t = ($("pktext") as HTMLInputElement).value.toLowerCase();
+  return pkts.filter(p => (!c || p.cmd === c) && (!d || p.dir === d) && (!t || asciiOf(p.head).toLowerCase().includes(t) || p.cmd.toLowerCase().includes(t)));
+}
+function pkRender() {
+  pkDirty = false;
+  const rows = pkVisible().slice(-400); const body = $("pkbody"); body.textContent = "";
+  const t0 = pkts.length ? pkts[0].t : 0;
+  for (const p of rows) {
+    const tr = document.createElement("tr"); tr.style.cssText = "cursor:pointer;color:" + (p.dir === "in" ? "#06c" : "#080") + (pkSel === p ? ";background:#ffe" : "");
+    [((p.t - t0) / 1000).toFixed(3), p.dir === "in" ? "<- in" : "-> out", p.cmd, String(p.a0), String(p.a1), String(p.len), asciiOf(p.head)].forEach(x => { const td = document.createElement("td"); td.style.cssText = "padding:1px 6px;border-bottom:1px solid #eee;white-space:nowrap;font:12px monospace"; td.textContent = x; tr.appendChild(td); });
+    tr.onclick = () => { pkSel = p; $("pkdetail").textContent = p.cmd + " " + p.dir + " arg0=" + p.a0 + " arg1=" + p.a1 + " payload=" + p.len + " bytes" + (p.len > 256 ? " (first 256 shown)" : "") + "\n\n" + hexdump(p.head); pkRender(); };
+    body.appendChild(tr);
+  }
+  $("pkcount").textContent = pkts.length + " stored / " + pkTotal + " total packets" + (pkAuthNote ? " | last handshake: " + pkAuthNote : "");
+  if (($("pkscroll") as HTMLInputElement).checked) $("pkwrap").scrollTop = $("pkwrap").scrollHeight;
+}
+["pkcmd", "pkdir"].forEach(id => ($(id) as HTMLSelectElement).onchange = pkRender);
+($("pktext") as HTMLInputElement).oninput = pkRender;
+$("pkclear").onclick = () => { pkts = []; pkTotal = 0; pkSel = undefined; $("pkdetail").textContent = ""; pkRender(); };
+$("pksave").onclick = () => {
+  const out = pkVisible().map(p => ({ time: new Date(p.t).toISOString(), dir: p.dir, cmd: p.cmd, arg0: p.a0, arg1: p.a1, length: p.len, payloadHex: [...p.head].map(x => x.toString(16).padStart(2, "0")).join("") }));
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: "application/json" })); a.download = "adb-packets.json"; a.click();
+};
+setInterval(() => { if (pkAuthNote) $("pkcount").textContent = pkts.length + " stored / " + pkTotal + " total packets | last handshake: " + pkAuthNote; }, 1000);
