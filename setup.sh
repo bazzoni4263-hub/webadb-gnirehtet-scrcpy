@@ -11,4 +11,4 @@ mkdir -p tools/scrcpy && tar xzf vendor/scrcpy-linux-x86_64-v5.1.tar.gz -C tools
 sudo ln -sf "$PWD/tools/scrcpy/scrcpy" /usr/local/bin/scrcpy
 sudo ln -sf "$PWD/tools/scrcpy/adb" /usr/local/bin/adb
 # native scrcpy needs SDL libs
-sudo apt-get install -y libsdl2-2.0-0 libavcodec61 libavformat61 libavutil59 libusb-1.0-0 || true
+sudo apt-get update -y && sudo apt-get install -y libsdl2-2.0-0 libavcodec61 libavformat61 libavutil59 libusb-1.0-0 || true
