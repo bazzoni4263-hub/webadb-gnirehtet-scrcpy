@@ -2,6 +2,7 @@ import { Adb, AdbDaemonTransport } from "@yume-chan/adb";
 import { AdbDaemonWebUsbDeviceManager, type AdbDaemonWebUsbDevice } from "@yume-chan/adb-daemon-webusb";
 import AdbWebCredentialStore from "@yume-chan/adb-credential-web";
 import { AdbScrcpyClient, AdbScrcpyOptions3_3_3 } from "@yume-chan/adb-scrcpy";
+import { AndroidKeyCode, AndroidKeyEventAction, AndroidMotionEventAction, AndroidMotionEventButton, ScrcpyPointerId } from "@yume-chan/scrcpy";
 import { WebCodecsVideoDecoder, BitmapVideoFrameRenderer } from "@yume-chan/scrcpy-decoder-webcodecs";
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
@@ -15,8 +16,9 @@ const SERVER_VERSION = "3.3.3";
 let adb: Adb | undefined;
 let scrcpy: AdbScrcpyClient<any> | undefined;
 let decoder: WebCodecsVideoDecoder | undefined;
+let vw = 0, vh = 0;
 const mgr = AdbDaemonWebUsbDeviceManager.BROWSER;
-const buttons = ["i", "s", "x", "m", "ms"];
+const buttons = ["i", "s", "x", "m", "ms", "kb", "kh", "kr"];
 const setEnabled = (on: boolean) => buttons.forEach(b => (($(b) as HTMLButtonElement).disabled = !on));
 const withTimeout = <T,>(p: Promise<T>, ms: number, msg: string) =>
   Promise.race([p, new Promise<T>((_, no) => setTimeout(() => no(new Error(msg)), ms))]);
@@ -110,7 +112,7 @@ $("m").onclick = async () => {
     log("pushing scrcpy server...");
     const bytes = new Uint8Array(await (await fetch("/scrcpy-server-v" + SERVER_VERSION)).arrayBuffer());
     await AdbScrcpyClient.pushServer(adb!, new ReadableStream({ start(c) { c.enqueue(bytes); c.close(); } }) as any, SERVER_PATH);
-    const options = new AdbScrcpyOptions3_3_3({ audio: false, control: false, maxSize: 1024, videoBitRate: 4_000_000 } as any);
+    const options = new AdbScrcpyOptions3_3_3({ audio: false, control: true, maxSize: 1024, videoBitRate: 4_000_000 } as any);
     log("starting scrcpy...");
     scrcpy = await AdbScrcpyClient.start(adb!, SERVER_PATH, options);
     scrcpy.output.pipeTo(new WritableStream({ write: (l: string) => { log("[scrcpy] " + l); } }) as any).catch(() => {});
@@ -119,7 +121,51 @@ $("m").onclick = async () => {
     decoder = new WebCodecsVideoDecoder({ codec: video.metadata.codec, renderer: new BitmapVideoFrameRenderer(canvas) });
     video.stream.pipeTo(decoder.writable).catch(e => log("video stream ended: " + e));
     scrcpy.exited.then(() => { log("scrcpy stopped"); scrcpy = undefined; });
-    log("mirroring (view only)");
+    vw = video.width; vh = video.height;
+    video.sizeChanged(({ width, height }) => { vw = width; vh = height; });
+    log("mirroring with control: click/drag to touch, scroll wheel, type to send keys");
   } catch (e) { log("scrcpy failed: " + e); scrcpy = undefined; }
 };
 $("ms").onclick = async () => { try { await scrcpy?.close(); decoder?.dispose(); scrcpy = undefined; log("scrcpy closed"); } catch (e) { log("stop failed: " + e); } };
+
+// ---- control input ----
+const canvas = $("screen") as HTMLCanvasElement;
+canvas.tabIndex = 0;
+canvas.style.touchAction = "none";
+const pos = (e: MouseEvent) => {
+  const r = canvas.getBoundingClientRect();
+  const x = Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1);
+  const y = Math.min(Math.max((e.clientY - r.top) / r.height, 0), 1);
+  return { pointerX: Math.round(x * vw), pointerY: Math.round(y * vh) };
+};
+const touch = (action: AndroidMotionEventAction, e: PointerEvent, pressure: number) => {
+  const c = scrcpy?.controller; if (!c || !vw) return;
+  c.injectTouch({ action, pointerId: ScrcpyPointerId.Finger, ...pos(e), videoWidth: vw, videoHeight: vh, pressure,
+    actionButton: AndroidMotionEventButton.Primary, buttons: AndroidMotionEventButton.Primary } as any).catch(err => log("touch: " + err));
+};
+let down = false;
+canvas.addEventListener("pointerdown", e => { canvas.focus(); canvas.setPointerCapture(e.pointerId); down = true; touch(AndroidMotionEventAction.Down, e, 1); });
+canvas.addEventListener("pointermove", e => { if (down) touch(AndroidMotionEventAction.Move, e, 1); });
+canvas.addEventListener("pointerup", e => { if (down) { down = false; touch(AndroidMotionEventAction.Up, e, 0); } });
+canvas.addEventListener("pointercancel", e => { if (down) { down = false; touch(AndroidMotionEventAction.Up, e, 0); } });
+canvas.addEventListener("wheel", e => {
+  e.preventDefault();
+  scrcpy?.controller?.injectScroll({ ...pos(e), videoWidth: vw, videoHeight: vh,
+    scrollX: -Math.sign(e.deltaX), scrollY: -Math.sign(e.deltaY), buttons: 0 } as any).catch(err => log("scroll: " + err));
+}, { passive: false });
+const press = async (code: number) => {
+  const c = scrcpy?.controller; if (!c) return log("start scrcpy first");
+  await c.injectKeyCode({ action: AndroidKeyEventAction.Down, keyCode: code as any, repeat: 0, metaState: 0 } as any);
+  await c.injectKeyCode({ action: AndroidKeyEventAction.Up, keyCode: code as any, repeat: 0, metaState: 0 } as any);
+};
+$("kb").onclick = () => press(AndroidKeyCode.AndroidBack).catch(e => log("key: " + e));
+$("kh").onclick = () => press(AndroidKeyCode.AndroidHome).catch(e => log("key: " + e));
+$("kr").onclick = () => press(AndroidKeyCode.AndroidAppSwitch).catch(e => log("key: " + e));
+const special: Record<string, number> = { Enter: AndroidKeyCode.Enter, Backspace: AndroidKeyCode.Backspace, Tab: AndroidKeyCode.Tab,
+  Escape: AndroidKeyCode.AndroidBack, ArrowUp: AndroidKeyCode.ArrowUp, ArrowDown: AndroidKeyCode.ArrowDown,
+  ArrowLeft: AndroidKeyCode.ArrowLeft, ArrowRight: AndroidKeyCode.ArrowRight, Delete: AndroidKeyCode.Delete };
+canvas.addEventListener("keydown", e => {
+  if (!scrcpy?.controller || e.ctrlKey || e.metaKey) return;
+  if (special[e.key] !== undefined) { e.preventDefault(); press(special[e.key]).catch(err => log("key: " + err)); }
+  else if (e.key.length === 1) { e.preventDefault(); scrcpy.controller.injectText(e.key).catch(err => log("text: " + err)); }
+});
