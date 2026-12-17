@@ -20,7 +20,7 @@ let scrcpy: AdbScrcpyClient<any> | undefined;
 let decoder: WebCodecsVideoDecoder | undefined;
 let vw = 0, vh = 0;
 const mgr = AdbDaemonWebUsbDeviceManager.BROWSER;
-const buttons = ["i", "s", "x", "m", "ms", "kb", "kh", "kr", "rot", "sh", "fbgo", "fbup", "fbck", "fbmk", "fbupl"];
+const buttons = ["i", "s", "x", "m", "ms", "kb", "kh", "kr", "rot", "sh"];
 const setEnabled = (on: boolean) => buttons.forEach(b => (($(b) as HTMLButtonElement).disabled = !on));
 const withTimeout = <T,>(p: Promise<T>, ms: number, msg: string) =>
   Promise.race([p, new Promise<T>((_, no) => setTimeout(() => no(new Error(msg)), ms))]);
@@ -37,6 +37,7 @@ async function connectDevice(dev: AdbDaemonWebUsbDevice) {
     transport.disconnected.then(() => { log("device disconnected"); adb = undefined; setEnabled(false); });
     log("connected: " + transport.banner.model + " (" + dev.serial + ")");
     setEnabled(true);
+    (window as any).__fmOnConnect?.();
   } catch (e) {
     log("connect failed: " + e);
     log("Tips: close other WebADB tabs and run `adb kill-server` locally; unplug/replug; on Windows use the WinUSB driver (Zadig).");
@@ -219,101 +220,215 @@ $("ct").onclick = () => {
   window.addEventListener("resize", () => fit.fit());
 };
 
-// ---- file browser (shell based; root via su) ----
+// ---- file manager (like app.webadb.com/file-manager; direct sync mode, or root via su) ----
+type Entry = { name: string; type: "dir" | "file" | "link"; size: number; mtime: number; perm: string };
 const q = (x: string) => "'" + x.replace(/'/g, "'\\''") + "'";
-const fbPath = $("fbpath") as HTMLInputElement;
-const fbRoot = $("fbroot") as HTMLInputElement;
-const wrap = (script: string) => (fbRoot.checked ? "su -c " + q(script) : script);
-async function runBytes(cmd: string): Promise<Uint8Array> {
+const dec = new TextDecoder();
+const fmtSize = (b: number) => b < 1024 ? b + " B" : b < 1048576 ? (b / 1024).toFixed(1) + " KB" : b < 1073741824 ? (b / 1048576).toFixed(1) + " MB" : (b / 1073741824).toFixed(2) + " GB";
+const joinPath = (d: string, n: string) => (d.endsWith("/") ? d : d + "/") + n;
+const parentOf = (p: string) => { const t = p.replace(/\/+$/, ""); return t.substring(0, t.lastIndexOf("/")) || "/"; };
+const permStr = (m: number) => { const r = "rwxrwxrwx"; let o = ""; for (let i = 0; i < 9; i++) o += m & (1 << (8 - i)) ? r[i] : "-"; return o; };
+async function shBytes(cmd: string, onChunk?: (c: Uint8Array) => void): Promise<Uint8Array> {
   const p = await adb!.subprocess.noneProtocol.spawn(cmd);
   const parts: Uint8Array[] = []; let n = 0; const r = p.output.getReader();
-  for (;;) { const { done, value } = await r.read(); if (done) break; parts.push(value); n += value.length; }
+  for (;;) { const { done, value } = await r.read(); if (done) break; if (onChunk) onChunk(value); else { parts.push(value); n += value.length; } }
   const out = new Uint8Array(n); let o = 0; for (const c of parts) { out.set(c, o); o += c.length; }
   return out;
 }
-const dec = new TextDecoder();
-const joinPath = (d: string, n: string) => (d.endsWith("/") ? d : d + "/") + n;
-const fmtSize = (b: number) => b < 1024 ? b + " B" : b < 1048576 ? (b / 1024).toFixed(1) + " KB" : b < 1073741824 ? (b / 1048576).toFixed(1) + " MB" : (b / 1073741824).toFixed(2) + " GB";
-function saveBlob(name: string, data: Uint8Array) {
-  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([data as any])); a.download = name; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-}
-async function listDir(dir: string) {
-  const list = $("fblist"); list.textContent = "loading...";
-  const script = "cd " + q(dir) + " || exit 1; stat -c '%A|%U|%G|%s|%Y|%n' .[!.]* ..?* * 2>/dev/null";
-  const text = dec.decode(await runBytes(wrap(script)));
-  fbPath.value = dir;
-  const rows: { mode: string; user: string; grp: string; size: number; mtime: number; name: string }[] = [];
-  const errs: string[] = [];
-  for (const line of text.split("\n")) {
-    if (!line.trim()) continue;
-    const f = line.split("|");
-    if (f.length >= 6 && /^[-dlbcps][rwxsStT-]{9}$/.test(f[0])) {
-      rows.push({ mode: f[0], user: f[1], grp: f[2], size: +f[3], mtime: +f[4], name: f.slice(5).join("|") });
-    } else errs.push(line);
-  }
-  rows.sort((a, b) => (+(b.mode[0] === "d") - +(a.mode[0] === "d")) || a.name.localeCompare(b.name));
-  list.textContent = "";
-  if (errs.length) { const e = document.createElement("div"); e.style.color = "#b00"; e.textContent = errs.slice(0, 5).join("\n") + (fbRoot.checked ? "" : "\n(try the Use root box if the phone is rooted)"); list.appendChild(e); }
-  const tbl = document.createElement("table"); tbl.style.cssText = "border-collapse:collapse;width:100%;font:13px monospace";
-  for (const r of rows) {
-    const tr = document.createElement("tr"); tr.style.borderBottom = "1px solid #ddd";
-    const isDir = r.mode[0] === "d", isLink = r.mode[0] === "l";
-    const full = joinPath(dir, r.name);
-    const td = (t: string) => { const c = document.createElement("td"); c.style.padding = "2px 6px"; c.textContent = t; tr.appendChild(c); return c; };
-    const nameCell = td((isDir ? "[dir] " : isLink ? "[link] " : "") + r.name);
-    if (isDir || isLink) { nameCell.style.cursor = "pointer"; nameCell.style.color = "#06c"; nameCell.onclick = () => openDir(full); }
-    td(r.mode); td(r.user + ":" + r.grp); td(isDir ? "" : fmtSize(r.size)); td(new Date(r.mtime * 1000).toISOString().slice(0, 16).replace("T", " "));
-    const act = document.createElement("td"); act.style.padding = "2px 6px";
-    const btn = (label: string, fn: () => void) => { const b = document.createElement("button"); b.textContent = label; b.onclick = fn; act.appendChild(b); act.appendChild(document.createTextNode(" ")); };
-    if (!isDir) { btn("Download", () => dl(full, r.name)); btn("View", () => view(full)); }
-    btn("Delete", () => del(full));
-    tr.appendChild(act); tbl.appendChild(tr);
-  }
-  list.appendChild(tbl);
-  if (!rows.length && !errs.length) list.appendChild(document.createTextNode("(empty)"));
-}
-async function openDir(d: string) { try { await listDir(d); } catch (e) { log("list failed: " + e); } }
-async function dl(path: string, name: string) {
-  try { log("downloading " + path + " ..."); const b = await runBytes(wrap("cat " + q(path))); saveBlob(name, b); log("downloaded " + fmtSize(b.length)); }
-  catch (e) { log("download failed: " + e); }
-}
-async function view(path: string) {
-  try {
-    const b = await runBytes(wrap("head -c 65536 " + q(path)));
-    const box = $("fbview"); box.textContent = "== " + path + " (first 64 KB) ==\n" + dec.decode(b); box.style.display = "block";
-  } catch (e) { log("view failed: " + e); }
-}
-async function del(path: string) {
-  if (!confirm("Delete " + path + " ? (recursive)")) return;
-  try { const o = dec.decode(await runBytes(wrap("rm -rf " + q(path) + " && echo done"))); log("delete: " + o.trim()); await listDir(fbPath.value); }
-  catch (e) { log("delete failed: " + e); }
-}
-$("fbgo").onclick = () => openDir(fbPath.value || "/");
-$("fbup").onclick = () => { const p = fbPath.value.replace(/\/+$/, ""); openDir(p.substring(0, p.lastIndexOf("/")) || "/"); };
-fbPath.addEventListener("keydown", e => { if (e.key === "Enter") openDir(fbPath.value || "/"); });
-fbRoot.onchange = () => { if (adb) openDir(fbPath.value || "/"); };
-$("fbck").onclick = async () => {
-  try { const o = dec.decode(await runBytes("su -c id")).trim(); log("root check: " + o); alert(/uid=0/.test(o) ? "Root works:\n" + o : "No root (su said):\n" + o); }
-  catch (e) { log("root check failed: " + e); }
+const countStream = (f: File, onProgress: (done: number) => void) => {
+  let done = 0;
+  return f.stream().pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ transform(c, ctl) { done += c.length; onProgress(done); ctl.enqueue(c); } }));
 };
-$("fbmk").onclick = async () => {
-  const n = prompt("New folder name"); if (!n) return;
-  try { log("mkdir: " + dec.decode(await runBytes(wrap("mkdir -p " + q(joinPath(fbPath.value, n)) + " && echo done"))).trim()); await listDir(fbPath.value); }
-  catch (e) { log("mkdir failed: " + e); }
+
+interface FS {
+  list(dir: string): Promise<Entry[]>;
+  read(path: string): Promise<ReadableStream<Uint8Array>>;
+  write(path: string, f: File, onProgress: (n: number) => void): Promise<void>;
+  remove(path: string): Promise<void>;
+  mkdir(path: string): Promise<void>;
+  rename(a: string, b: string): Promise<void>;
+}
+const syncFS: FS = {
+  async list(dir) {
+    const sync = await adb!.sync();
+    try {
+      const raw = await sync.readdir(dir);
+      const out: Entry[] = [];
+      for (const e of raw) {
+        if (e.name === "." || e.name === "..") continue;
+        let type: Entry["type"] = e.type === 4 ? "dir" : e.type === 10 ? "link" : "file";
+        if (type === "link") { try { if (await sync.isDirectory(joinPath(dir, e.name))) type = "dir"; } catch {} }
+        out.push({ name: e.name, type, size: Number(e.size), mtime: Number(e.mtime), perm: permStr(e.permission) });
+      }
+      return out;
+    } finally { await sync.dispose(); }
+  },
+  async read(path) {
+    const sync = await adb!.sync();
+    const rs = sync.read(path).getReader();
+    return new ReadableStream<Uint8Array>({
+      async pull(c) { const { done, value } = await rs.read(); if (done) { c.close(); await sync.dispose(); } else c.enqueue(value); },
+      async cancel() { await sync.dispose(); } });
+  },
+  async write(path, f, onProgress) {
+    const sync = await adb!.sync();
+    try { await sync.write({ filename: path, file: countStream(f, onProgress) as any, permission: 0o644, mtime: Math.floor(f.lastModified / 1000) }); }
+    finally { await sync.dispose(); }
+  },
+  async remove(path) { const o = dec.decode(await shBytes("rm -rf " + q(path) + " 2>&1")).trim(); if (o) throw new Error(o); },
+  async mkdir(path) { const o = dec.decode(await shBytes("mkdir -p " + q(path) + " 2>&1")).trim(); if (o) throw new Error(o); },
+  async rename(a, b) { const o = dec.decode(await shBytes("mv " + q(a) + " " + q(b) + " 2>&1")).trim(); if (o) throw new Error(o); },
 };
-($("fbupl") as HTMLInputElement).onchange = async (ev) => {
-  const input = ev.target as HTMLInputElement; const f = input.files?.[0]; if (!f) return;
-  try {
-    const dest = joinPath(fbPath.value, f.name);
-    log("uploading " + f.name + " (" + fmtSize(f.size) + ") to " + dest + " ...");
-    const p = await adb!.subprocess.noneProtocol.spawn(wrap("cat > " + q(dest)));
-    const w = p.stdin.getWriter(); const data = new Uint8Array(await f.arrayBuffer());
-    for (let o = 0; o < data.length; o += 65536) await w.write(data.subarray(o, o + 65536));
+const rootFS: FS = {
+  async list(dir) {
+    const script = "cd " + q(dir) + " || exit 1; stat -c '%A|%U|%G|%s|%Y|%n' .[!.]* ..?* * 2>/dev/null";
+    const text = dec.decode(await shBytes("su -c " + q(script)));
+    const out: Entry[] = []; const errs: string[] = [];
+    for (const line of text.split("\n")) {
+      if (!line.trim()) continue;
+      const f = line.split("|");
+      if (f.length >= 6 && /^[-dlbcps][rwxsStT-]{9}$/.test(f[0])) out.push({ name: f.slice(5).join("|"), type: f[0][0] === "d" ? "dir" : f[0][0] === "l" ? "link" : "file", size: +f[3], mtime: +f[4], perm: f[0].slice(1) });
+      else errs.push(line);
+    }
+    if (!out.length && errs.length) throw new Error(errs.slice(0, 3).join(" "));
+    return out;
+  },
+  async read(path) {
+    const p = await adb!.subprocess.noneProtocol.spawn("su -c " + q("cat " + q(path)));
+    const r = p.output.getReader();
+    return new ReadableStream<Uint8Array>({ async pull(c) { const { done, value } = await r.read(); if (done) c.close(); else c.enqueue(value); } });
+  },
+  async write(path, f, onProgress) {
+    const p = await adb!.subprocess.noneProtocol.spawn("su -c " + q("cat > " + q(path)));
+    const w = p.stdin.getWriter(); const r = countStream(f, onProgress).getReader();
+    for (;;) { const { done, value } = await r.read(); if (done) break; await w.write(value); }
     await w.close();
-    const r = p.output.getReader(); let out = ""; for (;;) { const { done, value } = await r.read(); if (done) break; out += dec.decode(value); }
-    log("upload finished" + (out.trim() ? ": " + out.trim() : ""));
-    await listDir(fbPath.value);
-  } catch (e) { log("upload failed: " + e); }
-  input.value = "";
+    const o = dec.decode(await (async () => { const rr = p.output.getReader(); const ps: Uint8Array[] = []; for (;;) { const x = await rr.read(); if (x.done) break; ps.push(x.value); } return new Uint8Array(ps.flatMap(a => [...a])); })()).trim();
+    if (o) throw new Error(o);
+  },
+  async remove(path) { const o = dec.decode(await shBytes("su -c " + q("rm -rf " + q(path)) + " 2>&1")).trim(); if (o) throw new Error(o); },
+  async mkdir(path) { const o = dec.decode(await shBytes("su -c " + q("mkdir -p " + q(path)) + " 2>&1")).trim(); if (o) throw new Error(o); },
+  async rename(a, b) { const o = dec.decode(await shBytes("su -c " + q("mv " + q(a) + " " + q(b)) + " 2>&1")).trim(); if (o) throw new Error(o); },
 };
+const fs = () => (($("fmroot") as HTMLInputElement).checked ? rootFS : syncFS);
+
+let cwd = "/sdcard";
+let entries: Entry[] = [];
+let sortKey: "name" | "size" | "mtime" = "name"; let sortAsc = true;
+const selected = new Set<string>();
+const status = (m: string) => { $("fmstatus").textContent = m; };
+const icon = (e: Entry) => e.type === "dir" ? "\u{1F4C1}" : e.type === "link" ? "\u{1F517}" : /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(e.name) ? "\u{1F5BC}" : /\.(mp4|mkv|webm|mov|3gp)$/i.test(e.name) ? "\u{1F39E}" : /\.(mp3|ogg|wav|m4a|flac)$/i.test(e.name) ? "\u{1F3B5}" : /\.apk$/i.test(e.name) ? "\u{1F4E6}" : "\u{1F4C4}";
+
+async function load(dir: string) {
+  if (!adb) return status("connect a device first");
+  try {
+    status("loading " + dir + " ...");
+    entries = await fs().list(dir); cwd = dir; selected.clear();
+    status(entries.length + " items");
+  } catch (e) { status("cannot open " + dir + ": " + e + (($("fmroot") as HTMLInputElement).checked ? "" : "  (rooted phone? tick Use root)")); }
+  render();
+}
+function render() {
+  ($("fmpath") as HTMLInputElement).value = cwd;
+  const crumbs = $("fmcrumbs"); crumbs.textContent = "";
+  const parts = cwd.split("/").filter(Boolean);
+  const mk = (label: string, path: string) => { const a = document.createElement("a"); a.textContent = label; a.href = "#"; a.onclick = ev => { ev.preventDefault(); load(path); }; crumbs.appendChild(a); };
+  mk("/", "/"); let acc = "";
+  parts.forEach(pt => { acc += "/" + pt; crumbs.appendChild(document.createTextNode(" / ")); mk(pt, acc); });
+  const list = [...entries].sort((a, b) => {
+    if ((a.type === "dir") !== (b.type === "dir")) return a.type === "dir" ? -1 : 1;
+    const k = sortKey === "name" ? a.name.localeCompare(b.name) : (a[sortKey] as number) - (b[sortKey] as number);
+    return sortAsc ? k : -k;
+  });
+  const body = $("fmbody"); body.textContent = "";
+  for (const e of list) {
+    const full = joinPath(cwd, e.name);
+    const tr = document.createElement("tr"); tr.className = selected.has(e.name) ? "sel" : "";
+    const cell = (t: string) => { const c = document.createElement("td"); c.textContent = t; tr.appendChild(c); return c; };
+    const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = selected.has(e.name);
+    cb.onchange = () => { cb.checked ? selected.add(e.name) : selected.delete(e.name); tr.className = cb.checked ? "sel" : ""; updateButtons(); };
+    const c0 = document.createElement("td"); c0.appendChild(cb); tr.appendChild(c0);
+    const nm = cell(icon(e) + " " + e.name); nm.className = "nm";
+    nm.ondblclick = () => (e.type === "dir" || e.type === "link") ? load(full) : preview(full, e);
+    nm.onclick = () => { if (e.type === "dir") load(full); };
+    cell(e.perm); cell(e.type === "dir" ? "" : fmtSize(e.size)); cell(e.mtime ? new Date(e.mtime * 1000).toLocaleString() : "");
+    body.appendChild(tr);
+  }
+  if (!list.length) { const tr = document.createElement("tr"); const c = document.createElement("td"); c.colSpan = 5; c.textContent = "(empty)"; tr.appendChild(c); body.appendChild(tr); }
+  updateButtons();
+}
+function updateButtons() {
+  const n = selected.size;
+  ($("fmdl") as HTMLButtonElement).disabled = n === 0;
+  ($("fmdel") as HTMLButtonElement).disabled = n === 0;
+  ($("fmren") as HTMLButtonElement).disabled = n !== 1;
+  ($("fmsel") as HTMLElement).textContent = n ? n + " selected" : "";
+}
+async function saveStream(name: string, rs: ReadableStream<Uint8Array>) {
+  const w = window as any;
+  if (w.showSaveFilePicker) {
+    const h = await w.showSaveFilePicker({ suggestedName: name }); const wr = await h.createWritable(); const r = rs.getReader(); let n = 0;
+    for (;;) { const { done, value } = await r.read(); if (done) break; await wr.write(value); n += value.length; status("saving " + name + ": " + fmtSize(n)); }
+    await wr.close(); return;
+  }
+  const parts: Uint8Array[] = []; const r = rs.getReader(); let n = 0;
+  for (;;) { const { done, value } = await r.read(); if (done) break; parts.push(value); n += value.length; status("downloading " + name + ": " + fmtSize(n)); }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(parts as any)); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+async function download(names: string[]) {
+  for (const name of names) {
+    const e = entries.find(x => x.name === name)!;
+    if (e.type === "dir") { log("skipping folder " + name + " (download files only)"); continue; }
+    try { await saveStream(name, await fs().read(joinPath(cwd, name))); status("downloaded " + name); } catch (err) { log("download failed: " + err); status("download failed"); }
+  }
+}
+async function preview(path: string, e: Entry) {
+  const box = $("fmprev"); box.textContent = "";
+  const close = document.createElement("button"); close.textContent = "Close"; close.onclick = () => { box.style.display = "none"; box.textContent = ""; };
+  try {
+    const rs = (await fs().read(path)).getReader(); const parts: Uint8Array[] = []; let n = 0;
+    const limit = /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(e.name) ? 20_000_000 : 262144;
+    while (n < limit) { const { done, value } = await rs.read(); if (done) break; parts.push(value); n += value.length; }
+    rs.cancel().catch(() => {});
+    box.appendChild(close); box.appendChild(document.createTextNode(" " + path + " (" + fmtSize(e.size) + ")"));
+    if (/\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(e.name)) { const im = document.createElement("img"); im.src = URL.createObjectURL(new Blob(parts as any)); im.style.cssText = "max-width:100%;max-height:60vh;display:block;margin-top:6px"; box.appendChild(im); }
+    else { const pre = document.createElement("pre"); pre.style.cssText = "white-space:pre-wrap;max-height:50vh;overflow:auto"; pre.textContent = dec.decode(new Uint8Array(parts.flatMap(a => [...a]))) + (e.size > n ? "\n... (truncated)" : ""); box.appendChild(pre); }
+    box.style.display = "block";
+  } catch (err) { log("preview failed: " + err); }
+}
+async function uploadFiles(items: { file: File; rel: string }[]) {
+  if (!adb) return log("connect a device first");
+  const dirs = new Set<string>();
+  for (const it of items) { const d = it.rel.includes("/") ? it.rel.substring(0, it.rel.lastIndexOf("/")) : ""; if (d) dirs.add(joinPath(cwd, d)); }
+  try { for (const d of dirs) await fs().mkdir(d); } catch (e) { log("mkdir failed: " + e); }
+  let i = 0;
+  for (const it of items) {
+    i++; const dest = joinPath(cwd, it.rel);
+    try {
+      await fs().write(dest, it.file, n => { const pc = it.file.size ? Math.floor(n * 100 / it.file.size) : 100; status("uploading " + i + "/" + items.length + " " + it.rel + " " + pc + "%"); });
+    } catch (e) { log("upload failed (" + it.rel + "): " + e); }
+  }
+  status("upload finished (" + items.length + " files)"); await load(cwd);
+}
+$("fmgo").onclick = () => load(($("fmpath") as HTMLInputElement).value || "/");
+($("fmpath") as HTMLInputElement).addEventListener("keydown", e => { if (e.key === "Enter") load(($("fmpath") as HTMLInputElement).value || "/"); });
+$("fmup").onclick = () => load(parentOf(cwd));
+$("fmrefresh").onclick = () => load(cwd);
+$("fmroot").onchange = () => load(cwd);
+$("fmck").onclick = async () => { try { const o = dec.decode(await shBytes("su -c id")).trim(); log("root check: " + o); alert(/uid=0/.test(o) ? "Root works:\n" + o : "No root (su said):\n" + o); } catch (e) { log("root check failed: " + e); } };
+document.querySelectorAll<HTMLElement>("[data-go]").forEach(b => b.onclick = () => load(b.dataset.go!));
+$("fmmk").onclick = async () => { const n = prompt("New folder name"); if (!n) return; try { await fs().mkdir(joinPath(cwd, n)); await load(cwd); } catch (e) { log("mkdir failed: " + e); } };
+$("fmren").onclick = async () => { const old = [...selected][0]; const n = prompt("Rename to", old); if (!n || n === old) return; try { await fs().rename(joinPath(cwd, old), joinPath(cwd, n)); await load(cwd); } catch (e) { log("rename failed: " + e); } };
+$("fmdel").onclick = async () => { const names = [...selected]; if (!confirm("Delete " + names.length + " item(s)? Folders are deleted recursively.\n" + names.slice(0, 10).join("\n"))) return; try { for (const n of names) await fs().remove(joinPath(cwd, n)); await load(cwd); } catch (e) { log("delete failed: " + e); } };
+$("fmdl").onclick = () => download([...selected]);
+($("fmfile") as HTMLInputElement).onchange = e => { const t = e.target as HTMLInputElement; uploadFiles([...(t.files ?? [])].map(f => ({ file: f, rel: f.name }))); t.value = ""; };
+($("fmdir") as HTMLInputElement).onchange = e => { const t = e.target as HTMLInputElement; uploadFiles([...(t.files ?? [])].map(f => ({ file: f, rel: (f as any).webkitRelativePath || f.name }))); t.value = ""; };
+($("fmall") as HTMLInputElement).onchange = e => { const on = (e.target as HTMLInputElement).checked; selected.clear(); if (on) entries.forEach(x => selected.add(x.name)); render(); };
+document.querySelectorAll<HTMLElement>("[data-sort]").forEach(h => h.onclick = () => { const k = h.dataset.sort as typeof sortKey; if (sortKey === k) sortAsc = !sortAsc; else { sortKey = k; sortAsc = true; } render(); });
+const dz = $("fmzone");
+["dragenter", "dragover"].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add("drag"); }));
+["dragleave", "drop"].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove("drag"); }));
+dz.addEventListener("drop", e => { const fl = (e as DragEvent).dataTransfer?.files; if (fl?.length) uploadFiles([...fl].map(f => ({ file: f, rel: f.name }))); });
+// load the file list as soon as a device connects
+const origEnable = setEnabled;
+(window as any).__fmOnConnect = () => load(cwd);

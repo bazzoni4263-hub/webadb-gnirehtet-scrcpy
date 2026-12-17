@@ -13,13 +13,40 @@
 &nbsp; Size: <input id=scale type=range min=20 max=100 value=60> <span id=scaleval></span><br>
 <small>Click/drag the screen to touch, mouse wheel to scroll, click the screen then type to send keys.</small></p>
 <div style="text-align:center"><canvas id=screen style="width:60%;background:#000"></canvas></div>
-<h3>File browser</h3>
-<p><button id=fbup disabled>Up</button> <input id=fbpath value="/sdcard" style="width:40%"> <button id=fbgo disabled>Go</button>
-<label><input type=checkbox id=fbroot> Use root (su)</label> <button id=fbck disabled>Check root</button>
-<button id=fbmk disabled>New folder</button> Upload here: <input type=file id=fbupl><br>
-<small>Without root you see what the adb shell user can read (e.g. /sdcard). On a rooted phone tick Use root, then go to / or /data. Approve the superuser prompt on the phone the first time.</small></p>
-<div id=fblist style="max-height:340px;overflow:auto;border:1px solid #ccc;padding:4px"></div>
-<pre id=fbview style="display:none;background:#f6f6f6;padding:8px;max-height:260px;overflow:auto;white-space:pre-wrap"></pre>
+<h3>File manager</h3>
+<style>
+#fm{border:1px solid #ccc;border-radius:6px;padding:8px}
+#fm button{margin:0 2px 2px 0} #fmzone{border:2px dashed transparent;min-height:120px}
+#fmzone.drag{border-color:#06c;background:#eef5ff}
+#fmtable{width:100%;border-collapse:collapse;font-size:14px}
+#fmtable th{text-align:left;border-bottom:2px solid #bbb;padding:4px 6px;cursor:pointer;user-select:none}
+#fmtable td{border-bottom:1px solid #eee;padding:3px 6px;white-space:nowrap}
+#fmtable td.nm{cursor:pointer;color:#06c;white-space:normal;word-break:break-all}
+#fmtable tr.sel{background:#dcebff} #fmcrumbs a{color:#06c;text-decoration:none}
+#fmprev{display:none;background:#f6f6f6;border:1px solid #ccc;padding:8px;margin-top:6px}
+</style>
+<div id=fm>
+<div>
+<button id=fmup>&uarr; Up</button><button id=fmrefresh>Refresh</button>
+<input id=fmpath value="/sdcard" style="width:34%"><button id=fmgo>Go</button>
+<label><input type=checkbox id=fmroot> Use root (su)</label> <button id=fmck>Check root</button>
+</div>
+<div style="margin:4px 0"><small>Quick:</small>
+<button data-go="/sdcard">/sdcard</button><button data-go="/">/</button><button data-go="/data/local/tmp">/data/local/tmp</button><button data-go="/system">/system</button><button data-go="/data">/data</button><button data-go="/storage">/storage</button></div>
+<div id=fmcrumbs style="margin:4px 0;font-size:14px"></div>
+<div>
+<button id=fmmk>New folder</button>
+<label><button type=button onclick="document.getElementById('fmfile').click()">Upload files</button><input type=file id=fmfile multiple hidden></label>
+<label><button type=button onclick="document.getElementById('fmdir').click()">Upload folder</button><input type=file id=fmdir webkitdirectory hidden></label>
+<button id=fmdl disabled>Download</button><button id=fmren disabled>Rename</button><button id=fmdel disabled>Delete</button>
+<span id=fmsel style="margin-left:8px;color:#555"></span>
+</div>
+<div id=fmzone>
+<table id=fmtable><thead><tr><th style="width:24px"><input type=checkbox id=fmall></th><th data-sort=name>Name</th><th>Permissions</th><th data-sort=size>Size</th><th data-sort=mtime>Modified</th></tr></thead><tbody id=fmbody></tbody></table>
+</div>
+<div id=fmstatus style="margin-top:4px;color:#555;font-size:13px">Connect a device to browse files. Drag and drop files onto the list to upload. Double-click a file to preview.</div>
+<div id=fmprev></div>
+</div>
 <h3>Phone shell (adb shell)</h3>
 <button id=sh disabled>Open adb shell</button>
 <div id=adbterm style="height:300px;background:#000;margin:6px 0"></div>
