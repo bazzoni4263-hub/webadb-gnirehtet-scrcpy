@@ -7,8 +7,8 @@ import { WebCodecsVideoDecoder, BitmapVideoFrameRenderer } from "@yume-chan/scrc
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
 const logEl = $("log");
 const log = (m: string) => { logEl.textContent += m + "\n"; logEl.scrollTop = logEl.scrollHeight; console.log(m); };
-const BCAST = "am broadcast -a com.genymobile.gnirehtet.";
-const CMP = " -n com.genymobile.gnirehtet/.GnirehtetControlReceiver";
+const AM = "am start -a com.genymobile.gnirehtet.";
+const CMP = " -n com.genymobile.gnirehtet/.GnirehtetActivity";
 const SERVER_PATH = "/data/local/tmp/scrcpy-server.jar";
 const SERVER_VERSION = "3.3.3";
 
@@ -96,11 +96,11 @@ $("s").onclick = async () => {
       socket.readable.pipeTo(new WritableStream({ write: (c: Uint8Array) => ws.send(c as any), close: () => ws.close(), abort: () => ws.close() })).catch(() => ws.close());
     });
     log("reverse tunnel up");
-    log(await sh(BCAST + "START" + CMP + " --esa dnsServers 8.8.8.8"));
+    log(await sh(AM + "START" + CMP + " --esa dnsServers 8.8.8.8"));
     log("gnirehtet started: accept the VPN dialog on the phone. Keep this tab open.");
   } catch (e) { log("start failed: " + e); }
 };
-$("x").onclick = async () => { try { log(await sh(BCAST + "STOP" + CMP)); } catch (e) { log("stop failed: " + e); } };
+$("x").onclick = async () => { try { log(await sh(AM + "STOP" + CMP)); } catch (e) { log("stop failed: " + e); } };
 
 // ---- scrcpy (screen mirror) ----
 $("m").onclick = async () => {
