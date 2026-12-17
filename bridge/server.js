@@ -26,7 +26,7 @@ const server = http.createServer((req, res) => {
   const rel = req.url === '/' ? 'index.html' : path.normalize(req.url.split('?')[0]).replace(/^(\.\.[\/\\])+/, '');
   fs.readFile(path.join(web, rel), (e, d) => {
     if (e) { res.writeHead(404); return res.end('not found'); }
-    res.writeHead(200, { 'Content-Type': rel.endsWith('.html') ? 'text/html' : 'application/octet-stream' });
+    res.writeHead(200, { 'Content-Type': rel.endsWith('.html') ? 'text/html' : rel.endsWith('.js') ? 'text/javascript' : 'application/octet-stream' });
     res.end(d);
   });
 });
