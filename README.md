@@ -1,20 +1,51 @@
 # webadb-gnirehtet-scrcpy
 
-Reverse-tether a USB phone through a GitHub Codespace using WebADB (WebUSB) in your browser.
+Use a USB phone from your browser through a GitHub Codespace: WebADB pairing, gnirehtet reverse tethering (phone gets internet with no network of its own), scrcpy screen mirror with touch/keyboard/rotate/resize, an `adb shell` on the phone, and a Codespace terminal, all on one forwarded port (8080).
 
 ```
-phone gnirehtet app -> localabstract:gnirehtet -> WebADB reverse tunnel (your browser)
-  -> wss://<codespace>-8080.app.github.dev/ws -> bridge/server.js -> gnirehtet relay :31416 (Codespace)
+phone <-USB-> your browser (WebADB) <-wss://...-8080.app.github.dev/ws-> bridge/server.js -> gnirehtet relay :31416 (Codespace)
 ```
 
-## Use
-1. Open the repo in a Codespace. `setup.sh` installs the relay; `start.sh` launches relay + bridge on every start.
-2. Open forwarded port **8080** in Chrome/Edge (single port, no public-port setting needed).
-3. Connect USB -> Install gnirehtet app -> Start gnirehtet. Accept the VPN prompt. Keep the tab open.
+## Step by step
 
-Logs: `/tmp/relay.log`, `/tmp/bridge.log`.
+### 1. Phone (once)
+Settings -> About phone -> tap Build number 7x -> Developer options -> turn on **USB debugging**. Plug into the computer you're sitting at with a data cable, keep it unlocked, USB mode **File transfer**.
 
-## Limits
-- Untested on real hardware; the @yume-chan reverse API may differ by version.
-- scrcpy (mirror with touch, scroll, keyboard and Back/Home/Recents) now runs in the page via WebCodecs, using the bundled scrcpy server v3.3.3 (matches the library). Source: src/main.ts, bundled to web/app.js.
-- scrcpy v5.1 (official Linux build incl. adb) is bundled in `vendor/` and installed by `setup.sh`. The project publishes no .deb. A Codespace cannot see USB devices, so native scrcpy only works with network ADB.
+### 2. Codespace terminal: set up (first time, or after `git pull`)
+```bash
+cd /workspaces/webadb-gnirehtet-scrcpy
+git pull
+bash setup.sh
+```
+
+### 3. Codespace terminal: start the relay + web server
+```bash
+bash start.sh
+sleep 2
+tail /tmp/relay.log /tmp/bridge.log      # expect: "listening on 8080 (ui + /ws)"
+```
+If you re-run it: `pkill -f bridge/server.js; pkill -f "gnirehtet relay"; bash start.sh`
+
+### 4. Open the page
+Ports tab -> port **8080** -> click the **globe** icon (opens its own Chrome/Edge tab; the VS Code preview blocks USB). Keep the port **Private**.
+
+### 5. In the page
+1. **Pair new USB device** -> pick the phone -> tap **Allow USB debugging** on the phone (tick "Always allow").
+2. **Install gnirehtet app** (first time) -> **Start gnirehtet** -> accept the VPN prompt. Keep the tab open.
+3. **Start scrcpy** -> mirror appears. Click/drag = touch, wheel = scroll, click the screen then type = keys. Back/Home/Recents/Rotate buttons; Size slider resizes.
+4. **Open adb shell** = shell on the phone.
+5. **Open Codespace terminal** -> token from the Codespace terminal: `cat /tmp/term-token`.
+
+### Rebuilding the page code (only if you edit `src/main.ts`)
+```bash
+cd src && npm install && npm run build
+```
+
+### Native scrcpy / adb in the Codespace (optional)
+`setup.sh` installs the bundled scrcpy v5.1 + adb (`scrcpy --version`, `adb version`). A Codespace can't see your USB phone, so these only help with network ADB.
+
+## Notes
+- Only one program can hold the USB device: close other WebADB tabs, and run `adb kill-server` on your computer if pairing fails.
+- Codespace terminal is a real shell: never make port 8080 Public. It also needs the token.
+- scrcpy server v3.3.3 (in `web/`) is used by the page to match the library.
+- Not fully tested on real hardware; send the page's log text if something fails.

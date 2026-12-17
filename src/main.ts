@@ -3,6 +3,8 @@ import { AdbDaemonWebUsbDeviceManager, type AdbDaemonWebUsbDevice } from "@yume-
 import AdbWebCredentialStore from "@yume-chan/adb-credential-web";
 import { AdbScrcpyClient, AdbScrcpyOptions3_3_3 } from "@yume-chan/adb-scrcpy";
 import { AndroidKeyCode, AndroidKeyEventAction, AndroidMotionEventAction, AndroidMotionEventButton, ScrcpyPointerId } from "@yume-chan/scrcpy";
+import { Terminal } from "@xterm/xterm";
+import { FitAddon } from "@xterm/addon-fit";
 import { WebCodecsVideoDecoder, BitmapVideoFrameRenderer } from "@yume-chan/scrcpy-decoder-webcodecs";
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
@@ -18,7 +20,7 @@ let scrcpy: AdbScrcpyClient<any> | undefined;
 let decoder: WebCodecsVideoDecoder | undefined;
 let vw = 0, vh = 0;
 const mgr = AdbDaemonWebUsbDeviceManager.BROWSER;
-const buttons = ["i", "s", "x", "m", "ms", "kb", "kh", "kr"];
+const buttons = ["i", "s", "x", "m", "ms", "kb", "kh", "kr", "rot", "sh"];
 const setEnabled = (on: boolean) => buttons.forEach(b => (($(b) as HTMLButtonElement).disabled = !on));
 const withTimeout = <T,>(p: Promise<T>, ms: number, msg: string) =>
   Promise.race([p, new Promise<T>((_, no) => setTimeout(() => no(new Error(msg)), ms))]);
@@ -169,3 +171,50 @@ canvas.addEventListener("keydown", e => {
   if (special[e.key] !== undefined) { e.preventDefault(); press(special[e.key]).catch(err => log("key: " + err)); }
   else if (e.key.length === 1) { e.preventDefault(); scrcpy.controller.injectText(e.key).catch(err => log("text: " + err)); }
 });
+
+// ---- rotate / resize ----
+$("rot").onclick = () => scrcpy?.controller?.rotateDevice().catch(e => log("rotate: " + e)) ?? log("start scrcpy first");
+const scale = $("scale") as HTMLInputElement;
+const applyScale = () => { canvas.style.width = scale.value + "%"; $("scaleval").textContent = scale.value + "%"; };
+scale.oninput = applyScale; applyScale();
+
+// ---- terminals (xterm.js) ----
+function makeTerm(host: HTMLElement) {
+  host.textContent = "";
+  const term = new Terminal({ cursorBlink: true, fontSize: 14, convertEol: false });
+  const fit = new FitAddon(); term.loadAddon(fit); term.open(host); fit.fit();
+  return { term, fit };
+}
+// adb shell on the phone
+let shellProc: any;
+$("sh").onclick = async () => {
+  try {
+    if (shellProc) { try { await shellProc.kill(); } catch {} shellProc = undefined; }
+    const { term, fit } = makeTerm($("adbterm"));
+    const svc: any = adb!.subprocess;
+    const pty = await (svc.shellProtocol ?? svc.noneProtocol).pty();
+    shellProc = pty;
+    const w = pty.input.getWriter(); const enc = new TextEncoder();
+    term.onData(d => w.write(enc.encode(d)));
+    pty.output.pipeTo(new WritableStream({ write: (c: Uint8Array) => term.write(c) }) as any).catch(() => {});
+    const doResize = () => { fit.fit(); pty.resize?.(term.rows, term.cols).catch(() => {}); };
+    window.addEventListener("resize", doResize); doResize();
+    pty.exited.then(() => { term.write("\r\n[shell closed]\r\n"); shellProc = undefined; });
+    term.focus();
+  } catch (e) { log("adb shell failed: " + e); }
+};
+// Codespace terminal
+let tws: WebSocket | undefined;
+$("ct").onclick = () => {
+  const token = prompt("Codespace terminal token (run: cat /tmp/term-token)");
+  if (!token) return;
+  tws?.close();
+  const { term, fit } = makeTerm($("csterm"));
+  const url = location.origin.replace(/^http/, "ws") + "/term?token=" + encodeURIComponent(token) + "&cols=" + term.cols + "&rows=" + term.rows;
+  const ws = tws = new WebSocket(url); ws.binaryType = "arraybuffer";
+  ws.onopen = () => term.focus();
+  ws.onmessage = e => term.write(new Uint8Array(e.data));
+  ws.onclose = () => term.write("\r\n[terminal closed or token wrong]\r\n");
+  term.onData(d => ws.readyState === 1 && ws.send(d));
+  window.addEventListener("resize", () => fit.fit());
+};
