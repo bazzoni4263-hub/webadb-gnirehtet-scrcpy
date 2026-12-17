@@ -20,7 +20,7 @@ let scrcpy: AdbScrcpyClient<any> | undefined;
 let decoder: WebCodecsVideoDecoder | undefined;
 let vw = 0, vh = 0;
 const mgr = AdbDaemonWebUsbDeviceManager.BROWSER;
-const buttons = ["i", "s", "x", "m", "ms", "kb", "kh", "kr", "rot", "sh"];
+const buttons = ["i", "s", "x", "m", "ms", "kb", "kh", "kr", "rot", "sh", "fbgo", "fbup", "fbck", "fbmk", "fbupl"];
 const setEnabled = (on: boolean) => buttons.forEach(b => (($(b) as HTMLButtonElement).disabled = !on));
 const withTimeout = <T,>(p: Promise<T>, ms: number, msg: string) =>
   Promise.race([p, new Promise<T>((_, no) => setTimeout(() => no(new Error(msg)), ms))]);
@@ -217,4 +217,103 @@ $("ct").onclick = () => {
   ws.onclose = () => term.write("\r\n[terminal closed or token wrong]\r\n");
   term.onData(d => ws.readyState === 1 && ws.send(d));
   window.addEventListener("resize", () => fit.fit());
+};
+
+// ---- file browser (shell based; root via su) ----
+const q = (x: string) => "'" + x.replace(/'/g, "'\\''") + "'";
+const fbPath = $("fbpath") as HTMLInputElement;
+const fbRoot = $("fbroot") as HTMLInputElement;
+const wrap = (script: string) => (fbRoot.checked ? "su -c " + q(script) : script);
+async function runBytes(cmd: string): Promise<Uint8Array> {
+  const p = await adb!.subprocess.noneProtocol.spawn(cmd);
+  const parts: Uint8Array[] = []; let n = 0; const r = p.output.getReader();
+  for (;;) { const { done, value } = await r.read(); if (done) break; parts.push(value); n += value.length; }
+  const out = new Uint8Array(n); let o = 0; for (const c of parts) { out.set(c, o); o += c.length; }
+  return out;
+}
+const dec = new TextDecoder();
+const joinPath = (d: string, n: string) => (d.endsWith("/") ? d : d + "/") + n;
+const fmtSize = (b: number) => b < 1024 ? b + " B" : b < 1048576 ? (b / 1024).toFixed(1) + " KB" : b < 1073741824 ? (b / 1048576).toFixed(1) + " MB" : (b / 1073741824).toFixed(2) + " GB";
+function saveBlob(name: string, data: Uint8Array) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([data as any])); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+async function listDir(dir: string) {
+  const list = $("fblist"); list.textContent = "loading...";
+  const script = "cd " + q(dir) + " || exit 1; stat -c '%A|%U|%G|%s|%Y|%n' .[!.]* ..?* * 2>/dev/null";
+  const text = dec.decode(await runBytes(wrap(script)));
+  fbPath.value = dir;
+  const rows: { mode: string; user: string; grp: string; size: number; mtime: number; name: string }[] = [];
+  const errs: string[] = [];
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    const f = line.split("|");
+    if (f.length >= 6 && /^[-dlbcps][rwxsStT-]{9}$/.test(f[0])) {
+      rows.push({ mode: f[0], user: f[1], grp: f[2], size: +f[3], mtime: +f[4], name: f.slice(5).join("|") });
+    } else errs.push(line);
+  }
+  rows.sort((a, b) => (+(b.mode[0] === "d") - +(a.mode[0] === "d")) || a.name.localeCompare(b.name));
+  list.textContent = "";
+  if (errs.length) { const e = document.createElement("div"); e.style.color = "#b00"; e.textContent = errs.slice(0, 5).join("\n") + (fbRoot.checked ? "" : "\n(try the Use root box if the phone is rooted)"); list.appendChild(e); }
+  const tbl = document.createElement("table"); tbl.style.cssText = "border-collapse:collapse;width:100%;font:13px monospace";
+  for (const r of rows) {
+    const tr = document.createElement("tr"); tr.style.borderBottom = "1px solid #ddd";
+    const isDir = r.mode[0] === "d", isLink = r.mode[0] === "l";
+    const full = joinPath(dir, r.name);
+    const td = (t: string) => { const c = document.createElement("td"); c.style.padding = "2px 6px"; c.textContent = t; tr.appendChild(c); return c; };
+    const nameCell = td((isDir ? "[dir] " : isLink ? "[link] " : "") + r.name);
+    if (isDir || isLink) { nameCell.style.cursor = "pointer"; nameCell.style.color = "#06c"; nameCell.onclick = () => openDir(full); }
+    td(r.mode); td(r.user + ":" + r.grp); td(isDir ? "" : fmtSize(r.size)); td(new Date(r.mtime * 1000).toISOString().slice(0, 16).replace("T", " "));
+    const act = document.createElement("td"); act.style.padding = "2px 6px";
+    const btn = (label: string, fn: () => void) => { const b = document.createElement("button"); b.textContent = label; b.onclick = fn; act.appendChild(b); act.appendChild(document.createTextNode(" ")); };
+    if (!isDir) { btn("Download", () => dl(full, r.name)); btn("View", () => view(full)); }
+    btn("Delete", () => del(full));
+    tr.appendChild(act); tbl.appendChild(tr);
+  }
+  list.appendChild(tbl);
+  if (!rows.length && !errs.length) list.appendChild(document.createTextNode("(empty)"));
+}
+async function openDir(d: string) { try { await listDir(d); } catch (e) { log("list failed: " + e); } }
+async function dl(path: string, name: string) {
+  try { log("downloading " + path + " ..."); const b = await runBytes(wrap("cat " + q(path))); saveBlob(name, b); log("downloaded " + fmtSize(b.length)); }
+  catch (e) { log("download failed: " + e); }
+}
+async function view(path: string) {
+  try {
+    const b = await runBytes(wrap("head -c 65536 " + q(path)));
+    const box = $("fbview"); box.textContent = "== " + path + " (first 64 KB) ==\n" + dec.decode(b); box.style.display = "block";
+  } catch (e) { log("view failed: " + e); }
+}
+async function del(path: string) {
+  if (!confirm("Delete " + path + " ? (recursive)")) return;
+  try { const o = dec.decode(await runBytes(wrap("rm -rf " + q(path) + " && echo done"))); log("delete: " + o.trim()); await listDir(fbPath.value); }
+  catch (e) { log("delete failed: " + e); }
+}
+$("fbgo").onclick = () => openDir(fbPath.value || "/");
+$("fbup").onclick = () => { const p = fbPath.value.replace(/\/+$/, ""); openDir(p.substring(0, p.lastIndexOf("/")) || "/"); };
+fbPath.addEventListener("keydown", e => { if (e.key === "Enter") openDir(fbPath.value || "/"); });
+fbRoot.onchange = () => { if (adb) openDir(fbPath.value || "/"); };
+$("fbck").onclick = async () => {
+  try { const o = dec.decode(await runBytes("su -c id")).trim(); log("root check: " + o); alert(/uid=0/.test(o) ? "Root works:\n" + o : "No root (su said):\n" + o); }
+  catch (e) { log("root check failed: " + e); }
+};
+$("fbmk").onclick = async () => {
+  const n = prompt("New folder name"); if (!n) return;
+  try { log("mkdir: " + dec.decode(await runBytes(wrap("mkdir -p " + q(joinPath(fbPath.value, n)) + " && echo done"))).trim()); await listDir(fbPath.value); }
+  catch (e) { log("mkdir failed: " + e); }
+};
+($("fbupl") as HTMLInputElement).onchange = async (ev) => {
+  const input = ev.target as HTMLInputElement; const f = input.files?.[0]; if (!f) return;
+  try {
+    const dest = joinPath(fbPath.value, f.name);
+    log("uploading " + f.name + " (" + fmtSize(f.size) + ") to " + dest + " ...");
+    const p = await adb!.subprocess.noneProtocol.spawn(wrap("cat > " + q(dest)));
+    const w = p.stdin.getWriter(); const data = new Uint8Array(await f.arrayBuffer());
+    for (let o = 0; o < data.length; o += 65536) await w.write(data.subarray(o, o + 65536));
+    await w.close();
+    const r = p.output.getReader(); let out = ""; for (;;) { const { done, value } = await r.read(); if (done) break; out += dec.decode(value); }
+    log("upload finished" + (out.trim() ? ": " + out.trim() : ""));
+    await listDir(fbPath.value);
+  } catch (e) { log("upload failed: " + e); }
+  input.value = "";
 };

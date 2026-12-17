@@ -33,8 +33,9 @@ Ports tab -> port **8080** -> click the **globe** icon (opens its own Chrome/Edg
 1. **Pair new USB device** -> pick the phone -> tap **Allow USB debugging** on the phone (tick "Always allow").
 2. **Install gnirehtet app** (first time) -> **Start gnirehtet** -> accept the VPN prompt. Keep the tab open.
 3. **Start scrcpy** -> mirror appears. Click/drag = touch, wheel = scroll, click the screen then type = keys. Back/Home/Recents/Rotate buttons; Size slider resizes.
-4. **Open adb shell** = shell on the phone.
-5. **Open Codespace terminal** -> token from the Codespace terminal: `cat /tmp/term-token`.
+4. **File browser** -> type a path (start with `/sdcard`) -> Go. Click folders to enter, Download/View/Delete per file, Upload and New folder for the current folder. Rooted phone: tick **Use root (su)** and approve the superuser prompt on the phone, then browse `/` or `/data`. **Check root** tells you if `su` works.
+5. **Open adb shell** = shell on the phone.
+6. **Open Codespace terminal** -> token from the Codespace terminal: `cat /tmp/term-token`.
 
 ### Rebuilding the page code (only if you edit `src/main.ts`)
 ```bash

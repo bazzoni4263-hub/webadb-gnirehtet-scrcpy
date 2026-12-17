@@ -13,6 +13,13 @@
 &nbsp; Size: <input id=scale type=range min=20 max=100 value=60> <span id=scaleval></span><br>
 <small>Click/drag the screen to touch, mouse wheel to scroll, click the screen then type to send keys.</small></p>
 <div style="text-align:center"><canvas id=screen style="width:60%;background:#000"></canvas></div>
+<h3>File browser</h3>
+<p><button id=fbup disabled>Up</button> <input id=fbpath value="/sdcard" style="width:40%"> <button id=fbgo disabled>Go</button>
+<label><input type=checkbox id=fbroot> Use root (su)</label> <button id=fbck disabled>Check root</button>
+<button id=fbmk disabled>New folder</button> Upload here: <input type=file id=fbupl><br>
+<small>Without root you see what the adb shell user can read (e.g. /sdcard). On a rooted phone tick Use root, then go to / or /data. Approve the superuser prompt on the phone the first time.</small></p>
+<div id=fblist style="max-height:340px;overflow:auto;border:1px solid #ccc;padding:4px"></div>
+<pre id=fbview style="display:none;background:#f6f6f6;padding:8px;max-height:260px;overflow:auto;white-space:pre-wrap"></pre>
 <h3>Phone shell (adb shell)</h3>
 <button id=sh disabled>Open adb shell</button>
 <div id=adbterm style="height:300px;background:#000;margin:6px 0"></div>
