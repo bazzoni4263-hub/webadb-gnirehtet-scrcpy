@@ -20,7 +20,7 @@ let scrcpy: AdbScrcpyClient<any> | undefined;
 let decoder: WebCodecsVideoDecoder | undefined;
 let vw = 0, vh = 0;
 const mgr = AdbDaemonWebUsbDeviceManager.BROWSER;
-const buttons = ["i", "s", "x", "m", "ms", "kb", "kh", "kr", "rot", "sh"];
+const buttons = ["i", "s", "x", "m", "ms", "kb", "kh", "kr", "rot", "sh", "apkgo", "apkun", "apkls"];
 const setEnabled = (on: boolean) => buttons.forEach(b => (($(b) as HTMLButtonElement).disabled = !on));
 const withTimeout = <T,>(p: Promise<T>, ms: number, msg: string) =>
   Promise.race([p, new Promise<T>((_, no) => setTimeout(() => no(new Error(msg)), ms))]);
@@ -432,3 +432,105 @@ dz.addEventListener("drop", e => { const fl = (e as DragEvent).dataTransfer?.fil
 // load the file list as soon as a device connects
 const origEnable = setEnabled;
 (window as any).__fmOnConnect = () => load(cwd);
+
+// ---- APK installer (no root: pm over adb; root: push to /data/local/tmp + su pm) ----
+const chk = (id: string) => ($(id) as HTMLInputElement).checked;
+let apkQueue: File[] = [];
+const apkStatus = (m: string) => { $("apkstatus").textContent = m; };
+function apkRenderQueue() {
+  const el = $("apkq");
+  el.textContent = apkQueue.length ? apkQueue.map(f => f.name + " (" + fmtSize(f.size) + ")").join("\n") : "No APK selected. Pick files or drag and drop .apk files here.";
+  ($("apkgo") as HTMLButtonElement).disabled = !adb || !apkQueue.length;
+}
+function apkSetFiles(fl: File[]) {
+  const apks = fl.filter(f => /\.apk$/i.test(f.name));
+  if (apks.length < fl.length) log("ignored non-.apk files (split bundles .apks/.xapk/.apkm: unzip them first, then select all the .apk parts and tick 'Install as one split app')");
+  apkQueue = apks; apkRenderQueue();
+}
+const readText = async (rs: { getReader(): { read(): Promise<{ done: boolean; value?: Uint8Array }> } }) => { const r = rs.getReader(); let out = ""; for (;;) { const { done, value } = await r.read(); if (done) break; out += dec.decode(value!, { stream: true }); } return out.trim(); };
+const apkFlags = () => [chk("apkrepl") ? "-r" : "", chk("apkdown") ? "-d" : "", chk("apkgrant") ? "-g" : "", chk("apktest") ? "-t" : ""].filter(Boolean).join(" ");
+const apkHint = (out: string) =>
+  /INSTALL_FAILED_USER_RESTRICTED/.test(out) ? "Phone blocked it: enable 'Install via USB' / 'USB debugging (Security settings)' in Developer options (Xiaomi/Oppo/Vivo/Samsung Secure Folder), and keep the screen unlocked." :
+  /UPDATE_INCOMPATIBLE/.test(out) ? "Signature differs from the installed app: uninstall the old one first (data is lost)." :
+  /VERSION_DOWNGRADE/.test(out) ? "Tick 'Allow downgrade' (-d)." :
+  /ALREADY_EXISTS/.test(out) ? "Tick 'Replace existing' (-r)." :
+  /NO_MATCHING_ABIS/.test(out) ? "APK has no native libs for this CPU." :
+  /INSUFFICIENT_STORAGE/.test(out) ? "Not enough free storage." :
+  /MISSING_SPLIT/.test(out) ? "This app needs split APKs: select all parts and tick 'Install as one split app'." :
+  /su: |not found|Permission denied/.test(out) && chk("apkroot") ? "Root (su) failed: approve the superuser prompt, or untick Use root." : "";
+async function pushTmp(f: File, onP: (n: number) => void) {
+  const dest = "/data/local/tmp/inst_" + f.name.replace(/[^A-Za-z0-9._-]/g, "_");
+  const sync = await adb!.sync();
+  try { await sync.write({ filename: dest, file: countStream(f, onP) as any, permission: 0o644, mtime: Math.floor(Date.now() / 1000) }); } finally { await sync.dispose(); }
+  return dest;
+}
+async function installApks() {
+  if (!adb || !apkQueue.length) return;
+  const flags = apkFlags(), root = chk("apkroot"), split = chk("apksplit") && apkQueue.length > 1;
+  const total = apkQueue.reduce((a, f) => a + f.size, 0);
+  try {
+    if (root) {
+      const paths: string[] = [];
+      for (const [i, f] of apkQueue.entries()) paths.push(await pushTmp(f, n => apkStatus("pushing " + f.name + " (" + (i + 1) + "/" + apkQueue.length + ") " + Math.floor(n * 100 / f.size) + "%")));
+      const cmd = (split || apkQueue.length > 1 ? "pm install-multiple " : "pm install ") + flags + " " + paths.map(q).join(" ");
+      let outAll = "";
+      if (split || apkQueue.length === 1) { apkStatus("installing as root..."); outAll = await readText((await adb.subprocess.noneProtocol.spawn("su -c " + q(cmd) + " 2>&1")).output); }
+      else for (const pth of paths) { apkStatus("installing " + pth + " as root..."); outAll += pth.split("/").pop() + ": " + await readText((await adb.subprocess.noneProtocol.spawn("su -c " + q("pm install " + flags + " " + q(pth)) + " 2>&1")).output) + "\n"; }
+      await shBytes("su -c " + q("rm -f " + paths.map(q).join(" ")));
+      log("install (root): " + outAll.trim()); apkStatus(/Success/.test(outAll) && !/Failure/.test(outAll) ? "Installed (root)" : "Install problem: " + (apkHint(outAll) || outAll.trim()));
+    } else if (!split) {
+      for (const [i, f] of apkQueue.entries()) {
+        apkStatus("installing " + f.name + " (" + (i + 1) + "/" + apkQueue.length + ") ...");
+        const p = await adb.subprocess.noneProtocol.spawn("pm install " + flags + " -S " + f.size);
+        const w = p.stdin.getWriter(); const r = countStream(f, n => apkStatus("sending " + f.name + " " + Math.floor(n * 100 / f.size) + "%")).getReader();
+        for (;;) { const { done, value } = await r.read(); if (done) break; await w.write(value); }
+        await w.close();
+        const out = await readText(p.output); log(f.name + ": " + out);
+        apkStatus(/Success/.test(out) ? f.name + ": installed" : f.name + ": " + (apkHint(out) || out));
+      }
+    } else {
+      const created = await readText((await adb.subprocess.noneProtocol.spawn("pm install-create " + flags + " -S " + total + " 2>&1")).output);
+      const sid = /\[(\d+)\]/.exec(created)?.[1];
+      if (!sid) throw new Error("could not create install session: " + created);
+      let ok = true;
+      for (const [i, f] of apkQueue.entries()) {
+        const p = await adb.subprocess.noneProtocol.spawn("pm install-write -S " + f.size + " " + sid + " split" + i + " -");
+        const w = p.stdin.getWriter(); const r = countStream(f, n => apkStatus("sending " + f.name + " " + Math.floor(n * 100 / f.size) + "%")).getReader();
+        for (;;) { const { done, value } = await r.read(); if (done) break; await w.write(value); }
+        await w.close();
+        const o = await readText(p.output); if (!/Success/.test(o)) { ok = false; log("write failed: " + o); break; }
+      }
+      if (!ok) { await shBytes("pm install-abandon " + sid); throw new Error("writing split failed"); }
+      const out = await readText((await adb.subprocess.noneProtocol.spawn("pm install-commit " + sid + " 2>&1")).output);
+      log("split install: " + out); apkStatus(/Success/.test(out) ? "Installed (split)" : "Install problem: " + (apkHint(out) || out));
+    }
+  } catch (e) { log("install failed: " + e); apkStatus("install failed: " + e); }
+}
+$("apkpick").onchange = e => { const t = e.target as HTMLInputElement; apkSetFiles([...(t.files ?? [])]); t.value = ""; };
+$("apkgo").onclick = installApks;
+const apkz = $("apkzone");
+["dragenter", "dragover"].forEach(ev => apkz.addEventListener(ev, e => { e.preventDefault(); apkz.classList.add("drag"); }));
+["dragleave", "drop"].forEach(ev => apkz.addEventListener(ev, e => { e.preventDefault(); apkz.classList.remove("drag"); }));
+apkz.addEventListener("drop", e => { const fl = (e as DragEvent).dataTransfer?.files; if (fl?.length) apkSetFiles([...fl]); });
+$("apkls").onclick = async () => {
+  try {
+    const out = await readText((await adb!.subprocess.noneProtocol.spawn((chk("apkroot") ? "su -c " + q("pm list packages -3") : "pm list packages -3") + " 2>&1")).output);
+    const box = $("apkpk"); box.textContent = "";
+    out.split("\n").map(l => l.replace(/^package:/, "").trim()).filter(Boolean).sort().forEach(pk => {
+      const a = document.createElement("a"); a.href = "#"; a.textContent = pk; a.style.display = "block";
+      a.onclick = ev => { ev.preventDefault(); ($("apkpkg") as HTMLInputElement).value = pk; }; box.appendChild(a);
+    });
+    if (!box.childElementCount) box.textContent = out || "(none)";
+  } catch (e) { log("list failed: " + e); }
+};
+$("apkun").onclick = async () => {
+  const pk = ($("apkpkg") as HTMLInputElement).value.trim(); if (!pk) return;
+  if (!confirm("Uninstall " + pk + (chk("apkkeep") ? " (keep data)" : " and delete its data") + "?")) return;
+  try {
+    const c = "pm uninstall " + (chk("apkkeep") ? "-k " : "") + pk;
+    const out = await readText((await adb!.subprocess.noneProtocol.spawn((chk("apkroot") ? "su -c " + q(c) : c) + " 2>&1")).output);
+    log("uninstall: " + out); apkStatus("uninstall " + pk + ": " + out);
+  } catch (e) { log("uninstall failed: " + e); }
+};
+apkRenderQueue();
+setInterval(apkRenderQueue, 1000);

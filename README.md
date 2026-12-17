@@ -34,8 +34,9 @@ Ports tab -> port **8080** -> click the **globe** icon (opens its own Chrome/Edg
 2. **Install gnirehtet app** (first time) -> **Start gnirehtet** -> accept the VPN prompt. Keep the tab open.
 3. **Start scrcpy** -> mirror appears. Click/drag = touch, wheel = scroll, click the screen then type = keys. Back/Home/Recents/Rotate buttons; Size slider resizes.
 4. **File manager** (works like app.webadb.com/file-manager): starts at `/sdcard` as soon as the phone connects. Click a folder (or breadcrumb) to open it, double-click a file to preview text/images, tick checkboxes to **Download** / **Rename** / **Delete**, **New folder**, **Upload files**, **Upload folder**, or drag and drop files onto the list. Click Name/Size/Modified to sort. Rooted phone: tick **Use root (su)**, approve the superuser prompt, then browse `/` or `/data`. **Check root** tests `su`.
-5. **Open adb shell** = shell on the phone.
-6. **Open Codespace terminal** -> token from the Codespace terminal: `cat /tmp/term-token`.
+5. **APK installer**: choose or drag `.apk` files -> **Install**. Without root it streams the APK to `pm install` over adb. Tick **Use root (su)** to push it to `/data/local/tmp` and install with `su -c pm install` instead. Options: replace (-r), downgrade (-d), grant all permissions (-g), test APKs (-t). For split apps (unzip `.apks/.xapk` first) select every `.apk` part and tick *Install as one split app*. **List installed apps** / **Uninstall** are below it. If the phone says install blocked, enable *Install via USB* in Developer options (Xiaomi/Oppo/Vivo).
+6. **Open adb shell** = shell on the phone.
+7. **Open Codespace terminal** -> token from the Codespace terminal: `cat /tmp/term-token`.
 
 ### Rebuilding the page code (only if you edit `src/main.ts`)
 ```bash

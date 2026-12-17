@@ -47,6 +47,21 @@
 <div id=fmstatus style="margin-top:4px;color:#555;font-size:13px">Connect a device to browse files. Drag and drop files onto the list to upload. Double-click a file to preview.</div>
 <div id=fmprev></div>
 </div>
+<h3>APK installer</h3>
+<div id=apkzone style="border:2px dashed #bbb;border-radius:6px;padding:8px">
+<button type=button onclick="document.getElementById('apkpick').click()">Choose APK files</button><input type=file id=apkpick accept=".apk" multiple hidden>
+<pre id=apkq style="margin:6px 0;white-space:pre-wrap"></pre>
+<label><input type=checkbox id=apkroot> Use root (su): push to /data/local/tmp, install with <code>su -c pm install</code></label><br>
+<label><input type=checkbox id=apkrepl checked> Replace existing (-r)</label>
+<label><input type=checkbox id=apkdown> Allow downgrade (-d)</label>
+<label><input type=checkbox id=apkgrant> Grant all permissions (-g)</label>
+<label><input type=checkbox id=apktest> Allow test APKs (-t)</label>
+<label><input type=checkbox id=apksplit> Install selected files as one split app</label><br>
+<button id=apkgo disabled>Install</button> <span id=apkstatus style="color:#555;font-size:13px"></span>
+<div style="margin-top:8px"><button id=apkls disabled>List installed apps</button>
+Package: <input id=apkpkg placeholder="com.example.app" style="width:30%"> <label><input type=checkbox id=apkkeep> keep data</label> <button id=apkun disabled>Uninstall</button></div>
+<div id=apkpk style="max-height:160px;overflow:auto;font:13px monospace;margin-top:4px"></div>
+</div>
 <h3>Phone shell (adb shell)</h3>
 <button id=sh disabled>Open adb shell</button>
 <div id=adbterm style="height:300px;background:#000;margin:6px 0"></div>
