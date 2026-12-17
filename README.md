@@ -30,13 +30,22 @@ If you re-run it: `pkill -f bridge/server.js; pkill -f "gnirehtet relay"; bash s
 Ports tab -> port **8080** -> click the **globe** icon (opens its own Chrome/Edge tab; the VS Code preview blocks USB). Keep the port **Private**.
 
 ### 5. In the page
-1. **Pair new USB device** -> pick the phone -> tap **Allow USB debugging** on the phone (tick "Always allow").
-2. **Install gnirehtet app** (first time) -> **Start gnirehtet** -> accept the VPN prompt. Keep the tab open.
-3. **Start scrcpy** -> mirror appears. Click/drag = touch, wheel = scroll, click the screen then type = keys. Back/Home/Recents/Rotate buttons; Size slider resizes.
-4. **File manager** (works like app.webadb.com/file-manager): starts at `/sdcard` as soon as the phone connects. Click a folder (or breadcrumb) to open it, double-click a file to preview text/images, tick checkboxes to **Download** / **Rename** / **Delete**, **New folder**, **Upload files**, **Upload folder**, or drag and drop files onto the list. Click Name/Size/Modified to sort. Rooted phone: tick **Use root (su)**, approve the superuser prompt, then browse `/` or `/data`. **Check root** tests `su`.
-5. **APK installer**: choose or drag `.apk` files -> **Install**. Without root it streams the APK to `pm install` over adb. Tick **Use root (su)** to push it to `/data/local/tmp` and install with `su -c pm install` instead. Options: replace (-r), downgrade (-d), grant all permissions (-g), test APKs (-t). For split apps (unzip `.apks/.xapk` first) select every `.apk` part and tick *Install as one split app*. **List installed apps** / **Uninstall** are below it. If the phone says install blocked, enable *Install via USB* in Developer options (Xiaomi/Oppo/Vivo).
-6. **Open adb shell** = shell on the phone.
-7. **Open Codespace terminal** -> token from the Codespace terminal: `cat /tmp/term-token`.
+The page has a left sidebar like app.webadb.com. Everything shares one USB connection.
+
+1. **Connection** -> **Pair new USB device** -> pick the phone -> tap **Allow USB debugging** (tick "Always allow").
+2. **gnirehtet** -> **Install gnirehtet app** (first time) -> **Start gnirehtet** -> accept the VPN prompt. Keep the tab open.
+3. **Scrcpy** -> Start. Click/drag = touch, wheel = scroll, click then type = keys. Back/Home/Recents/Rotate, Size slider.
+4. **File Manager**: starts at `/sdcard`. Click folders, double-click to preview, tick items to Download/Rename/Delete, New folder, Upload files/folder, drag and drop. Rooted: tick **Use root (su)**.
+5. **Shell**: interactive `adb shell` on the phone.
+6. **Install APK**: choose or drag `.apk` files -> Install (optionally with root). Split apps, list installed apps, uninstall.
+7. **Logcat**: choose buffer/format/level, Start, regex filter, pause, save, clear.
+8. **Device Info**: model, Android, build, battery, storage, screen, IP, all properties with search.
+9. **Framebuffer**: capture framebuffer or a `screencap` screenshot, save as PNG.
+10. **Bug Report**: generates and downloads a bugreport (.zip or .txt).
+11. **Power**: reboot, recovery, bootloader, fastbootd, sideload, EDL, Samsung Odin, power off; power/volume/home/back/recents keys, notifications, unlock swipe.
+12. **TCP/IP**: show listen addresses and Wi-Fi IP, enable/disable wireless adb.
+13. **Reverse Tunnels**: list/remove tunnels (gnirehtet and scrcpy use them).
+14. **Codespace Terminal**: shell in the Codespace; token from `cat /tmp/term-token`.
 
 ### Rebuilding the page code (only if you edit `src/main.ts`)
 ```bash

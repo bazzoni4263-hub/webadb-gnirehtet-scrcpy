@@ -1,3 +1,3 @@
 {"name":"webadb-ui","private":true,"scripts":{"build":"tsc -p . && esbuild main.ts --bundle --format=esm --target=es2022 --minify --outfile=../web/app.js"},
-"dependencies":{"@yume-chan/adb":"2.6.4","@yume-chan/adb-credential-web":"*","@yume-chan/adb-daemon-webusb":"2.3.2","@yume-chan/adb-scrcpy":"2.3.2","@yume-chan/scrcpy":"2.3.0","@yume-chan/scrcpy-decoder-webcodecs":"2.5.3","@xterm/xterm":"*","@xterm/addon-fit":"*"},
+"dependencies":{"@yume-chan/adb":"2.6.4","@yume-chan/android-bin":"*","@yume-chan/adb-credential-web":"*","@yume-chan/adb-daemon-webusb":"2.3.2","@yume-chan/adb-scrcpy":"2.3.2","@yume-chan/scrcpy":"2.3.0","@yume-chan/scrcpy-decoder-webcodecs":"2.5.3","@xterm/xterm":"*","@xterm/addon-fit":"*"},
 "devDependencies":{"typescript":"*","esbuild":"*","@types/w3c-web-usb":"*"}}

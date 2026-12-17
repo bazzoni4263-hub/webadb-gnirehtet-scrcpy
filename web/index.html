@@ -1,19 +1,36 @@
 <!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>WebADB · gnirehtet · scrcpy</title>
 <link rel=stylesheet href="/xterm.css">
-<body style="font-family:sans-serif;max-width:900px;margin:1.5em auto;padding:0 1em">
-<h2>WebADB · gnirehtet · scrcpy</h2>
-<ol>
-<li>Phone: USB debugging on, unlocked, USB mode File transfer. Use Chrome/Edge in its own tab.</li>
-<li><button id=c>Pair new USB device</button><div id=paired style="margin:6px 0"></div></li>
-<li><button id=i disabled>Install gnirehtet app</button> <button id=s disabled>Start gnirehtet</button> <button id=x disabled>Stop gnirehtet</button></li>
-<li><button id=m disabled>Start scrcpy</button> <button id=ms disabled>Stop scrcpy</button></li>
-</ol>
-<p>Controls: <button id=kb disabled>Back</button> <button id=kh disabled>Home</button> <button id=kr disabled>Recents</button> <button id=rot disabled>Rotate</button>
+<style>
+body{margin:0;font-family:system-ui,sans-serif;display:flex;min-height:100vh}
+#nav{width:190px;flex:none;background:#1e2430;color:#fff;padding:10px 0;position:sticky;top:0;height:100vh;overflow:auto}
+#nav h1{font-size:15px;margin:4px 14px 10px} #nav a{display:block;padding:8px 14px;color:#cdd6e4;cursor:pointer;font-size:14px}
+#nav a:hover{background:#2a3242} #nav a.active{background:#3b6fd4;color:#fff}
+#main{flex:1;min-width:0;padding:14px 18px;max-width:1000px}
+#main h2{margin:0 0 10px} section[data-tab]{display:none}
+button{cursor:pointer} button:disabled{cursor:default}
+.box{border:1px solid #ccc;border-radius:6px;padding:10px;margin-bottom:10px}
+#log{background:#eee;padding:8px;white-space:pre-wrap;max-height:160px;overflow:auto;font-size:12px;margin:0}
+#logbar{border-top:2px solid #ccc;margin-top:14px;padding-top:6px}
+.pwgrid button{margin:3px;padding:8px 12px} .pwdanger button{background:#fdecea;border:1px solid #e0a09a}
+@media(max-width:700px){body{flex-direction:column}#nav{width:auto;height:auto;position:static;display:flex;flex-wrap:wrap}}
+</style>
+<body>
+<div id=nav><h1>WebADB</h1><a data-nav="connect">Connection</a><a data-nav="scrcpy">Scrcpy</a><a data-nav="files">File Manager</a><a data-nav="shell">Shell</a><a data-nav="apk">Install APK</a><a data-nav="logcat">Logcat</a><a data-nav="info">Device Info</a><a data-nav="frame">Framebuffer</a><a data-nav="bug">Bug Report</a><a data-nav="power">Power</a><a data-nav="tcp">TCP/IP</a><a data-nav="reverse">Reverse Tunnels</a><a data-nav="gnirehtet">gnirehtet</a><a data-nav="csterm">Codespace Terminal</a></div>
+<div id=main>
+<section data-tab=connect><h2>Connection</h2><div class=box>
+<p>Phone: USB debugging on, unlocked, USB mode File transfer. Use Chrome/Edge in its own tab.</p>
+<button id=c>Pair new USB device</button><div id=paired style="margin:6px 0"></div>
+<p><small>Everything else (scrcpy, files, shell, logcat...) uses this one USB connection. Close other WebADB tabs and local <code>adb</code>.</small></p></div></section>
+
+<section data-tab=scrcpy><h2>Scrcpy</h2>
+<p><button id=m disabled>Start scrcpy</button> <button id=ms disabled>Stop scrcpy</button>
+<button id=kb disabled>Back</button> <button id=kh disabled>Home</button> <button id=kr disabled>Recents</button> <button id=rot disabled>Rotate</button>
 &nbsp; Size: <input id=scale type=range min=20 max=100 value=60> <span id=scaleval></span><br>
 <small>Click/drag the screen to touch, mouse wheel to scroll, click the screen then type to send keys.</small></p>
-<div style="text-align:center"><canvas id=screen style="width:60%;background:#000"></canvas></div>
-<h3>File manager</h3>
+<div style="text-align:center"><canvas id=screen style="width:60%;background:#000"></canvas></div></section>
+
+<section data-tab=files><h2>File Manager</h2>
 <style>
 #fm{border:1px solid #ccc;border-radius:6px;padding:8px}
 #fm button{margin:0 2px 2px 0} #fmzone{border:2px dashed transparent;min-height:120px}
@@ -47,7 +64,10 @@
 <div id=fmstatus style="margin-top:4px;color:#555;font-size:13px">Connect a device to browse files. Drag and drop files onto the list to upload. Double-click a file to preview.</div>
 <div id=fmprev></div>
 </div>
-<h3>APK installer</h3>
+</section>
+<section data-tab=shell><h2>Shell</h2><button id=sh disabled>Open adb shell</button>
+<div id=adbterm style="height:420px;background:#000;margin:6px 0"></div></section>
+<section data-tab=apk><h2>Install APK</h2>
 <div id=apkzone style="border:2px dashed #bbb;border-radius:6px;padding:8px">
 <button type=button onclick="document.getElementById('apkpick').click()">Choose APK files</button><input type=file id=apkpick accept=".apk" multiple hidden>
 <pre id=apkq style="margin:6px 0;white-space:pre-wrap"></pre>
@@ -62,12 +82,59 @@
 Package: <input id=apkpkg placeholder="com.example.app" style="width:30%"> <label><input type=checkbox id=apkkeep> keep data</label> <button id=apkun disabled>Uninstall</button></div>
 <div id=apkpk style="max-height:160px;overflow:auto;font:13px monospace;margin-top:4px"></div>
 </div>
-<h3>Phone shell (adb shell)</h3>
-<button id=sh disabled>Open adb shell</button>
-<div id=adbterm style="height:300px;background:#000;margin:6px 0"></div>
-<h3>Codespace terminal</h3>
+</section>
+
+<section data-tab=logcat><h2>Logcat</h2><div class=box>
+Buffer <select id=lcbuf><option>main,system,crash</option><option>all</option><option>main</option><option>system</option><option>crash</option><option>events</option><option>radio</option><option>kernel</option></select>
+Format <select id=lcfmt><option>threadtime</option><option>brief</option><option>time</option><option>long</option><option>tag</option></select>
+Level <select id=lclvl><option value=V>Verbose</option><option value=D>Debug</option><option value=I>Info</option><option value=W>Warn</option><option value=E>Error</option><option value=F>Fatal</option></select>
+<label><input type=checkbox id=lcdump> dump and exit</label><br>
+<button id=lcstart disabled>Start</button><button id=lcpause>Pause</button><button id=lcclear disabled>Clear on device</button><button id=lcwipe>Clear view</button><button id=lcsave>Save</button>
+Filter (regex) <input id=lcfilter style="width:25%"> <label><input type=checkbox id=lcscroll checked> auto-scroll</label></div>
+<div id=lcout style="background:#111;color:#ddd;font:12px monospace;height:480px;overflow:auto;padding:6px;white-space:pre-wrap;word-break:break-all"></div></section>
+
+<section data-tab=info><h2>Device Info</h2><button id=difresh disabled>Refresh</button>
+<div id=dibody class=box>Connect a device.</div>
+<h3>Properties</h3><input id=diprop placeholder="search properties" style="width:40%"> <button id=dicopy>Copy all</button>
+<div id=diprops style="font:12px monospace;max-height:340px;overflow:auto;border:1px solid #ccc;padding:6px;margin-top:6px;word-break:break-all"></div></section>
+
+<section data-tab=frame><h2>Framebuffer</h2>
+<button id=fbgrab disabled>Capture framebuffer</button> <button id=fbshot disabled>Screenshot (screencap)</button>
+<label><input type=checkbox id=fbroot> screenshot as root</label> <button id=fbsave>Save PNG</button>
+<p><small>Framebuffer is blocked on newer Android; use Screenshot if it fails.</small></p>
+<canvas id=fbcanvas style="max-width:100%;background:#000"></canvas></section>
+
+<section data-tab=bug><h2>Bug Report</h2><div class=box>
+<button id=bgo disabled>Generate and download bug report</button> <span id=bstatus></span>
+<p><small>Takes up to a few minutes. Saves a .zip (Android 7+) or .txt.</small></p></div></section>
+
+<section data-tab=power><h2>Power</h2><div class=box>
+<h3>Reboot / power</h3><div class="pwgrid pwdanger">
+<button id=pwreboot>Reboot</button><button id=pwrecovery>Recovery</button><button id=pwbootloader>Bootloader</button><button id=pwfastboot>Fastbootd</button>
+<button id=pwsideload>Sideload</button><button id=pwedl>Qualcomm EDL</button><button id=pwodin>Samsung Odin</button><button id=pwoff>Power off</button></div>
+<h3>Keys</h3><div class=pwgrid>
+<button id=pwbtn>Power button</button><button id=pwlong>Long press power</button><button id=pwwake>Wake</button><button id=pwsleep>Sleep</button>
+<button id=pwvup>Volume +</button><button id=pwvdown>Volume -</button><button id=pwmute>Mute</button>
+<button id=pwhome>Home</button><button id=pwback>Back</button><button id=pwrecent>Recents</button>
+<button id=pwnotif>Notifications</button><button id=pwqs>Quick settings</button><button id=pwunlock>Swipe unlock</button></div></div></section>
+
+<section data-tab=tcp><h2>TCP/IP (wireless adb)</h2><div class=box>
+<button id=tcp-refresh disabled>Refresh</button> Port <input id=tcpport value=5555 style="width:70px">
+<button id=tcp-set disabled>Enable</button> <button id=tcp-off disabled>Disable</button>
+<pre id=tcpinfo></pre><small>Enabling restarts adbd and drops the USB connection; reconnect afterwards.</small></div></section>
+
+<section data-tab=reverse><h2>Reverse Tunnels</h2><div class=box>
+<button id=rvl disabled>Refresh</button> <button id=rvall disabled>Remove all</button>
+<div id=rvbox style="margin-top:6px;font:13px monospace"></div></div></section>
+
+<section data-tab=gnirehtet><h2>gnirehtet (reverse tether)</h2><div class=box>
+<p>Gives the phone internet through this browser tab and the Codespace. Keep this tab open.</p>
+<button id=i disabled>Install gnirehtet app</button> <button id=s disabled>Start gnirehtet</button> <button id=x disabled>Stop gnirehtet</button></div></section>
+
+<section data-tab=csterm><h2>Codespace Terminal</h2>
 <button id=ct>Open Codespace terminal</button> <small>Token: run <code>cat /tmp/term-token</code> in the Codespace terminal. Keep port 8080 <b>Private</b>.</small>
-<div id=csterm style="height:300px;background:#000;margin:6px 0"></div>
-<h3>Log</h3>
-<pre id=log style="background:#eee;padding:8px;white-space:pre-wrap;max-height:200px;overflow:auto"></pre>
+<div id=csterm style="height:420px;background:#000;margin:6px 0"></div></section>
+
+<div id=logbar><b>Log</b><pre id=log></pre></div>
+</div>
 <script type=module src="/app.js"></script>

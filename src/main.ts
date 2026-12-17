@@ -3,6 +3,7 @@ import { AdbDaemonWebUsbDeviceManager, type AdbDaemonWebUsbDevice } from "@yume-
 import AdbWebCredentialStore from "@yume-chan/adb-credential-web";
 import { AdbScrcpyClient, AdbScrcpyOptions3_3_3 } from "@yume-chan/adb-scrcpy";
 import { AndroidKeyCode, AndroidKeyEventAction, AndroidMotionEventAction, AndroidMotionEventButton, ScrcpyPointerId } from "@yume-chan/scrcpy";
+import { BugReport } from "@yume-chan/android-bin";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebCodecsVideoDecoder, BitmapVideoFrameRenderer } from "@yume-chan/scrcpy-decoder-webcodecs";
@@ -20,7 +21,7 @@ let scrcpy: AdbScrcpyClient<any> | undefined;
 let decoder: WebCodecsVideoDecoder | undefined;
 let vw = 0, vh = 0;
 const mgr = AdbDaemonWebUsbDeviceManager.BROWSER;
-const buttons = ["i", "s", "x", "m", "ms", "kb", "kh", "kr", "rot", "sh", "apkgo", "apkun", "apkls"];
+const buttons = ["i", "s", "x", "m", "ms", "kb", "kh", "kr", "rot", "sh", "apkgo", "apkun", "apkls", "lcstart", "lcclear", "difresh", "fbgrab", "fbshot", "bgo", "tcp-refresh", "tcp-set", "tcp-off", "rvl", "rvall"];
 const setEnabled = (on: boolean) => buttons.forEach(b => (($(b) as HTMLButtonElement).disabled = !on));
 const withTimeout = <T,>(p: Promise<T>, ms: number, msg: string) =>
   Promise.race([p, new Promise<T>((_, no) => setTimeout(() => no(new Error(msg)), ms))]);
@@ -534,3 +535,188 @@ $("apkun").onclick = async () => {
 };
 apkRenderQueue();
 setInterval(apkRenderQueue, 1000);
+
+// ======== tabs ========
+function showTab(name: string) {
+  document.querySelectorAll<HTMLElement>("[data-tab]").forEach(el => (el.style.display = el.dataset.tab === name ? "block" : "none"));
+  document.querySelectorAll<HTMLElement>("[data-nav]").forEach(el => el.classList.toggle("active", el.dataset.nav === name));
+  history.replaceState(null, "", "#" + name);
+}
+document.querySelectorAll<HTMLElement>("[data-nav]").forEach(el => el.onclick = () => showTab(el.dataset.nav!));
+showTab(location.hash.slice(1) || "connect");
+
+// ======== power menu ========
+const pw = async (label: string, fn: () => Promise<unknown>, danger = true) => {
+  if (!adb) return log("connect a device first");
+  if (danger && !confirm(label + "?")) return;
+  try { const r = await fn(); log(label + ": done" + (r ? " " + r : "")); } catch (e) { log(label + " failed: " + e); }
+};
+const keyev = (code: number | string) => () => sh("input keyevent " + code);
+const POWER: Record<string, [string, () => Promise<unknown>, boolean]> = {
+  pwreboot: ["Reboot", () => adb!.power.reboot(), true],
+  pwrecovery: ["Reboot to recovery", () => adb!.power.recovery(), true],
+  pwbootloader: ["Reboot to bootloader", () => adb!.power.bootloader(), true],
+  pwfastboot: ["Reboot to fastbootd", () => adb!.power.fastboot(), true],
+  pwsideload: ["Reboot to sideload", () => adb!.power.sideload(), true],
+  pwedl: ["Reboot to Qualcomm EDL", () => adb!.power.qualcommEdlMode(), true],
+  pwodin: ["Reboot to Samsung Odin/download mode", () => adb!.power.samsungOdin(), true],
+  pwoff: ["Power off", () => adb!.power.powerOff(), true],
+  pwbtn: ["Press power button", () => adb!.power.powerButton(), false],
+  pwlong: ["Long-press power button", () => adb!.power.powerButton(true), false],
+  pwwake: ["Wake up", keyev("WAKEUP"), false],
+  pwsleep: ["Sleep (screen off)", keyev("SLEEP"), false],
+  pwvup: ["Volume up", keyev(24), false],
+  pwvdown: ["Volume down", keyev(25), false],
+  pwmute: ["Mute", keyev(164), false],
+  pwhome: ["Home", keyev(3), false],
+  pwback: ["Back", keyev(4), false],
+  pwrecent: ["Recents", keyev(187), false],
+  pwnotif: ["Pull down notifications", () => sh("cmd statusbar expand-notifications"), false],
+  pwqs: ["Quick settings", () => sh("cmd statusbar expand-settings"), false],
+  pwunlock: ["Swipe to unlock", () => sh("input swipe 500 1800 500 400 200"), false],
+};
+Object.entries(POWER).forEach(([id, [label, fn, danger]]) => { $(id).onclick = () => pw(label, fn, danger); });
+
+// ======== logcat ========
+let lcProc: any; let lcLines: string[] = []; let lcPaused = false; let lcDirty = false;
+const lcBox = $("lcout");
+const lcFilter = () => {
+  const t = ($("lcfilter") as HTMLInputElement).value;
+  if (!t) return null;
+  try { return new RegExp(t, "i"); } catch { return null; }
+};
+const lcColor = (l: string) => / E[ /]| F[ /]|^E\//.test(l) ? "#c00" : / W[ /]|^W\//.test(l) ? "#b60" : / I[ /]|^I\//.test(l) ? "#070" : / D[ /]|^D\//.test(l) ? "#06c" : "#555";
+function lcRender() {
+  lcDirty = false;
+  const re = lcFilter(); const frag = document.createDocumentFragment();
+  const show = re ? lcLines.filter(l => re.test(l)) : lcLines;
+  for (const l of show.slice(-1500)) { const d = document.createElement("div"); d.textContent = l; d.style.color = lcColor(l); frag.appendChild(d); }
+  lcBox.textContent = ""; lcBox.appendChild(frag);
+  if (($("lcscroll") as HTMLInputElement).checked) lcBox.scrollTop = lcBox.scrollHeight;
+}
+const lcSchedule = () => { if (!lcDirty && !lcPaused) { lcDirty = true; requestAnimationFrame(lcRender); } };
+$("lcstart").onclick = async () => {
+  if (lcProc) { try { await lcProc.kill(); } catch {} lcProc = undefined; ($("lcstart") as HTMLButtonElement).textContent = "Start"; return; }
+  const buf = ($("lcbuf") as HTMLSelectElement).value, fmt = ($("lcfmt") as HTMLSelectElement).value, lvl = ($("lclvl") as HTMLSelectElement).value;
+  const cmd = "logcat -v " + fmt + " -b " + buf + " *:" + lvl + (($("lcdump") as HTMLInputElement).checked ? " -d" : "");
+  try {
+    lcProc = await adb!.subprocess.noneProtocol.spawn(cmd);
+    ($("lcstart") as HTMLButtonElement).textContent = "Stop";
+    const r = lcProc.output.getReader(); const d = new TextDecoder(); let rest = "";
+    (async () => {
+      for (;;) { const { done, value } = await r.read(); if (done) break;
+        const parts = (rest + d.decode(value, { stream: true })).split("\n"); rest = parts.pop() ?? "";
+        for (const l of parts) lcLines.push(l.replace(/\r$/, ""));
+        if (lcLines.length > 20000) lcLines = lcLines.slice(-15000);
+        lcSchedule(); }
+      lcProc = undefined; ($("lcstart") as HTMLButtonElement).textContent = "Start";
+    })().catch(() => { lcProc = undefined; ($("lcstart") as HTMLButtonElement).textContent = "Start"; });
+  } catch (e) { log("logcat failed: " + e); }
+};
+$("lcclear").onclick = async () => { try { await shBytes("logcat -c"); } catch {} lcLines = []; lcRender(); };
+$("lcpause").onclick = () => { lcPaused = !lcPaused; ($("lcpause") as HTMLButtonElement).textContent = lcPaused ? "Resume" : "Pause"; if (!lcPaused) lcSchedule(); };
+$("lcsave").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([lcLines.join("\n")], { type: "text/plain" })); a.download = "logcat.txt"; a.click(); };
+($("lcfilter") as HTMLInputElement).oninput = lcRender;
+$("lcwipe").onclick = () => { lcLines = []; lcRender(); };
+
+// ======== device info ========
+const props: Record<string, string> = {};
+async function deviceInfo() {
+  if (!adb) return;
+  const out = $("dibody"); out.textContent = "loading...";
+  const run = async (c: string) => { try { return (await readText((await adb!.subprocess.noneProtocol.spawn(c + " 2>&1")).output)); } catch { return ""; } };
+  const [gp, battery, wm, wmd, mem, df, ip, up, un, cpu] = await Promise.all([
+    run("getprop"), run("dumpsys battery"), run("wm size"), run("wm density"), run("head -3 /proc/meminfo"),
+    run("df -h /data /sdcard"), run("ip -o -4 addr show"), run("uptime"), run("uname -a"), run("cat /proc/cpuinfo | grep -iE 'hardware|model name' | head -2")]);
+  for (const k of Object.keys(props)) delete props[k];
+  for (const m of gp.matchAll(/^\[(.+?)\]: \[(.*)\]$/gm)) props[m[1]] = m[2];
+  const g = (k: string) => props[k] ?? "";
+  const rows: [string, string][] = [
+    ["Manufacturer", g("ro.product.manufacturer")], ["Brand", g("ro.product.brand")], ["Model", g("ro.product.model")], ["Device", g("ro.product.device")],
+    ["Android", g("ro.build.version.release") + " (SDK " + g("ro.build.version.sdk") + ")"], ["Security patch", g("ro.build.version.security_patch")],
+    ["Build", g("ro.build.display.id")], ["Fingerprint", g("ro.build.fingerprint")], ["Build type", g("ro.build.type") + " / " + g("ro.build.tags")],
+    ["ABI", g("ro.product.cpu.abi") + " (" + g("ro.product.cpu.abilist") + ")"], ["Hardware / SoC", g("ro.hardware") + " " + g("ro.board.platform")],
+    ["Serial", adb!.serial], ["Bootloader", g("ro.bootloader")], ["Baseband", g("gsm.version.baseband")], ["Operator", g("gsm.operator.alpha")],
+    ["Verified boot", g("ro.boot.verifiedbootstate") + " / flash lock " + g("ro.boot.flash.locked")], ["Debuggable", "ro.debuggable=" + g("ro.debuggable") + " secure=" + g("ro.secure")],
+    ["Kernel", un], ["Uptime", up], ["CPU", cpu], ["Screen", wm.replace(/\n/g, " ") + " | " + wmd.replace(/\n/g, " ")],
+    ["Memory", mem], ["Storage", df], ["IP addresses", ip], ["Battery", battery.split("\n").map(l => l.trim()).filter(l => /level|status|health|temperature|AC|USB|Wireless|voltage/i.test(l)).join(", ")],
+    ["ADB banner", adb!.banner.product + " / " + adb!.banner.model + " / " + adb!.banner.device], ["ADB features", adb!.banner.features.join(", ")],
+  ];
+  out.textContent = "";
+  const t = document.createElement("table"); t.style.cssText = "border-collapse:collapse;font-size:14px;width:100%";
+  for (const [k, v] of rows) { const tr = document.createElement("tr"); tr.innerHTML = "<th style='text-align:left;vertical-align:top;padding:3px 8px;border-bottom:1px solid #eee;white-space:nowrap'></th><td style='padding:3px 8px;border-bottom:1px solid #eee;white-space:pre-wrap;word-break:break-all'></td>"; (tr.children[0] as HTMLElement).textContent = k; (tr.children[1] as HTMLElement).textContent = v || "-"; t.appendChild(tr); }
+  out.appendChild(t); diProps();
+}
+function diProps() {
+  const f = ($("diprop") as HTMLInputElement).value.toLowerCase(); const box = $("diprops"); box.textContent = "";
+  Object.keys(props).sort().filter(k => !f || k.toLowerCase().includes(f) || props[k].toLowerCase().includes(f)).forEach(k => { const d = document.createElement("div"); d.textContent = k + " = " + props[k]; box.appendChild(d); });
+}
+$("difresh").onclick = deviceInfo; ($("diprop") as HTMLInputElement).oninput = diProps;
+$("dicopy").onclick = () => navigator.clipboard.writeText(Object.keys(props).sort().map(k => k + "=" + props[k]).join("\n")).then(() => log("properties copied"));
+
+// ======== framebuffer / screenshot ========
+const fbCanvas = $("fbcanvas") as HTMLCanvasElement;
+$("fbgrab").onclick = async () => {
+  try {
+    const f: any = await adb!.framebuffer();
+    fbCanvas.width = f.width; fbCanvas.height = f.height;
+    const ctx = fbCanvas.getContext("2d")!; const img = ctx.createImageData(f.width, f.height);
+    const bytes = f.bpp / 8, d: Uint8Array = f.data;
+    const ch = (v: number, off: number, len: number) => len ? Math.round(((v >>> off) & ((1 << len) - 1)) * 255 / ((1 << len) - 1)) : 255;
+    for (let i = 0, px = f.width * f.height; i < px; i++) {
+      let v = 0; for (let b = 0; b < bytes; b++) v |= d[i * bytes + b] << (8 * b);
+      v >>>= 0;
+      img.data[i * 4] = ch(v, f.red_offset, f.red_length); img.data[i * 4 + 1] = ch(v, f.green_offset, f.green_length);
+      img.data[i * 4 + 2] = ch(v, f.blue_offset, f.blue_length); img.data[i * 4 + 3] = f.alpha_length ? ch(v, f.alpha_offset, f.alpha_length) : 255;
+    }
+    ctx.putImageData(img, 0, 0); log("framebuffer: " + f.width + "x" + f.height + " " + f.bpp + "bpp");
+  } catch (e) { log("framebuffer failed (" + e + "). Newer Android blocks it: use Screenshot (screencap)."); }
+};
+$("fbshot").onclick = async () => {
+  try {
+    const root = ($("fbroot") as HTMLInputElement).checked;
+    const png = await shBytes(root ? "su -c 'screencap -p'" : "screencap -p");
+    const bmp = await createImageBitmap(new Blob([png as any], { type: "image/png" }));
+    fbCanvas.width = bmp.width; fbCanvas.height = bmp.height; fbCanvas.getContext("2d")!.drawImage(bmp, 0, 0); log("screenshot: " + bmp.width + "x" + bmp.height);
+  } catch (e) { log("screenshot failed: " + e); }
+};
+$("fbsave").onclick = () => fbCanvas.toBlob(b => { if (!b) return; const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "screenshot.png"; a.click(); });
+
+// ======== bug report ========
+$("bgo").onclick = async () => {
+  try {
+    const st = $("bstatus"); st.textContent = "querying...";
+    const br = await BugReport.queryCapabilities(adb!);
+    const { type, stream } = br.automatic((c, t) => { st.textContent = "progress " + c + "/" + t; });
+    st.textContent = "generating " + type + " (can take a minute)...";
+    await saveStream(type === "bugreportz" ? "bugreport.zip" : "bugreport.txt", stream as any);
+    st.textContent = "done";
+  } catch (e) { $("bstatus").textContent = "failed: " + e; log("bugreport failed: " + e); }
+};
+
+// ======== TCP/IP ========
+async function tcpRefresh() {
+  try {
+    const a = await adb!.tcpip.getListenAddresses();
+    const ip = await readText((await adb!.subprocess.noneProtocol.spawn("ip -o -4 addr show wlan0 2>&1")).output);
+    $("tcpinfo").textContent = JSON.stringify(a, null, 2) + "\nWi-Fi: " + (ip || "(none)");
+  } catch (e) { $("tcpinfo").textContent = "failed: " + e; }
+}
+$("tcp-refresh").onclick = tcpRefresh;
+$("tcp-set").onclick = async () => { try { log("tcpip: " + await adb!.tcpip.setPort(+($("tcpport") as HTMLInputElement).value || 5555) + " (device will restart adbd; USB connection will drop)"); } catch (e) { log("tcpip failed: " + e); } };
+$("tcp-off").onclick = async () => { try { log("tcpip off: " + await adb!.tcpip.disable()); } catch (e) { log("tcpip failed: " + e); } };
+
+// ======== reverse tunnels ========
+async function rvList() {
+  try {
+    const l = await adb!.reverse.list(); const box = $("rvbox"); box.textContent = "";
+    if (!l.length) box.textContent = "(no reverse tunnels)";
+    for (const t of l) { const d = document.createElement("div"); d.textContent = t.remoteName + " -> " + t.localName + "  "; const b = document.createElement("button"); b.textContent = "Remove"; b.onclick = async () => { await adb!.reverse.remove(t.remoteName); rvList(); }; d.appendChild(b); box.appendChild(d); }
+  } catch (e) { $("rvbox").textContent = "failed: " + e; }
+}
+$("rvl").onclick = rvList;
+$("rvall").onclick = async () => { if (confirm("Remove ALL reverse tunnels (includes gnirehtet and scrcpy)?")) { try { await adb!.reverse.removeAll(); rvList(); } catch (e) { log("remove failed: " + e); } } };
+
+// refresh info tabs after connect
+const prevOnConnect = (window as any).__fmOnConnect;
+(window as any).__fmOnConnect = () => { prevOnConnect?.(); deviceInfo(); tcpRefresh(); rvList(); };
