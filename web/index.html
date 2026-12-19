@@ -6,11 +6,11 @@ body{margin:0;font-family:system-ui,sans-serif;display:flex;min-height:100vh}
 #nav{width:190px;flex:none;background:#1e2430;color:#fff;padding:10px 0;position:sticky;top:0;height:100vh;overflow:auto}
 #nav h1{font-size:15px;margin:4px 14px 10px} #nav a{display:block;padding:8px 14px;color:#cdd6e4;cursor:pointer;font-size:14px}
 #nav a:hover{background:#2a3242} #nav a.active{background:#3b6fd4;color:#fff}
-#main{flex:1;min-width:0;padding:14px 18px;max-width:1000px}
+#main{flex:1;min-width:0;padding:10px 14px;max-width:none}
 #main h2{margin:0 0 10px} section[data-tab]{display:none}
 button{cursor:pointer} button:disabled{cursor:default}
 .box{border:1px solid #ccc;border-radius:6px;padding:10px;margin-bottom:10px}
-#log{background:#eee;padding:8px;white-space:pre-wrap;max-height:160px;overflow:auto;font-size:12px;margin:0}
+#log{background:#eee;padding:6px;white-space:pre-wrap;max-height:110px;overflow:auto;font-size:12px;margin:0}
 #logbar{border-top:2px solid #ccc;margin-top:14px;padding-top:6px}
 .pwgrid button{margin:3px;padding:8px 12px} .pwdanger button{background:#fdecea;border:1px solid #e0a09a}
 @media(max-width:700px){body{flex-direction:column}#nav{width:auto;height:auto;position:static;display:flex;flex-wrap:wrap}}
@@ -27,13 +27,13 @@ button{cursor:pointer} button:disabled{cursor:default}
 <section data-tab=scrcpy><h2>Scrcpy</h2>
 <p><button id=m disabled>Start scrcpy</button> <button id=ms disabled>Stop scrcpy</button>
 <button id=kb disabled>Back</button> <button id=kh disabled>Home</button> <button id=kr disabled>Recents</button> <button id=rot disabled>Rotate</button>
-&nbsp; Size: <input id=scale type=range min=10 max=300 value=60 style="width:200px"> <span id=scaleval></span> <button id=scfit>Fit</button> <button id=sc100>Actual size</button> <button id=scfull>Full screen</button><br>
+&nbsp; Size: <input id=scale type=range min=10 max=300 value=60 style="width:200px"> <span id=scaleval></span> <label><input type=checkbox id=scauto checked> Auto-fit to free space</label> <button id=scfit>Fit</button> <button id=sc100>Actual size</button> <button id=scfull>Full screen</button><br>
 Quality (applies on next Start): max size <select id=scq><option value=720>720</option><option value=1024>1024</option><option value=1600>1600</option><option value=2400>2400</option><option value=3200>3200</option><option value=0 selected>native (full resolution)</option></select>
 bitrate <select id=scb><option value=4>4 Mbps</option><option value=8>8 Mbps</option><option value=16 selected>16 Mbps</option><option value=24>24 Mbps</option><option value=32>32 Mbps</option><option value=48>48 Mbps</option><option value=64>64 Mbps</option></select>
 fps <select id=scf><option value=30>30</option><option value=60 selected>60</option><option value=90>90</option><option value=120>120</option></select>
 codec <select id=scc><option value=h264 selected>H.264</option><option value=h265>H.265 (sharper, needs support)</option><option value=av1>AV1 (rare)</option></select><br>
 <small>Click/drag the screen to touch, mouse wheel to scroll, click the screen then type to send keys.</small></p>
-<div id=screenwrap style="text-align:center;background:#000;overflow:auto;display:flex;align-items:center;min-height:120px"><canvas id=screen style="width:60%;background:#000;flex:none;margin:auto"></canvas></div></section>
+<div id=screenwrap style="background:#000;overflow:auto;display:flex;align-items:center;height:calc(100vh - 250px);min-height:320px"><canvas id=screen style="width:60%;background:#000;flex:none;margin:auto"></canvas></div></section>
 
 <section data-tab=files><h2>File Manager</h2>
 <style>

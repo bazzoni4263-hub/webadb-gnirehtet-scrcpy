@@ -178,24 +178,32 @@ canvas.addEventListener("keydown", e => {
 $("rot").onclick = () => scrcpy?.controller?.rotateDevice().catch(e => log("rotate: " + e)) ?? log("start scrcpy first");
 const scale = $("scale") as HTMLInputElement;
 const screenWrap = $("screenwrap");
-const applyScale = () => { if (document.fullscreenElement === screenWrap) return; canvas.style.width = scale.value + "%"; canvas.style.height = ""; $("scaleval").textContent = scale.value + "%"; };
-scale.oninput = applyScale; applyScale();
+const autoFit = $("scauto") as HTMLInputElement;
+// single layout routine: fullscreen -> fill window; auto-fit -> fill the free area; otherwise slider percent
 function layoutFull() {
-  if (document.fullscreenElement !== screenWrap || !vw || !vh) return;
-  const k = Math.min(window.innerWidth / vw, window.innerHeight / vh);
-  canvas.style.width = Math.floor(vw * k) + "px"; canvas.style.height = Math.floor(vh * k) + "px";
+  const full = document.fullscreenElement === screenWrap;
+  if (!vw || !vh) { if (!full && !autoFit.checked) { canvas.style.width = scale.value + "%"; canvas.style.height = ""; } return; }
+  if (full || autoFit.checked) {
+    const W = full ? window.innerWidth : screenWrap.clientWidth, H = full ? window.innerHeight : screenWrap.clientHeight;
+    if (!W || !H) return;
+    const k = Math.min(W / vw, H / vh);
+    canvas.style.width = Math.floor(vw * k) + "px"; canvas.style.height = Math.floor(vh * k) + "px";
+    if (!full) { scale.value = String(Math.min(300, Math.max(10, Math.round(vw * k * 100 / screenWrap.clientWidth)))); }
+  } else { canvas.style.width = scale.value + "%"; canvas.style.height = ""; }
+  $("scaleval").textContent = (autoFit.checked ? "auto " : "") + scale.value + "%";
 }
+scale.oninput = () => { autoFit.checked = false; layoutFull(); };
+autoFit.onchange = layoutFull;
 $("scfull").onclick = async () => {
   try { if (document.fullscreenElement) await document.exitFullscreen(); else { await screenWrap.requestFullscreen(); canvas.focus(); } }
   catch (e) { log("fullscreen failed: " + e); }
 };
-document.addEventListener("fullscreenchange", () => { if (document.fullscreenElement === screenWrap) layoutFull(); else applyScale(); });
+document.addEventListener("fullscreenchange", layoutFull);
 window.addEventListener("resize", layoutFull);
-$("scfit").onclick = () => {
-  if (!vw || !vh) return; const avail = Math.min(screenWrap.clientWidth - 4, (window.innerHeight * 0.85) * vw / vh);
-  scale.value = String(Math.min(300, Math.max(10, Math.floor(avail * 100 / screenWrap.clientWidth)))); applyScale();
-};
-$("sc100").onclick = () => { if (!vw) return; scale.value = String(Math.min(300, Math.max(10, Math.round(vw * 100 / screenWrap.clientWidth)))); applyScale(); };
+new ResizeObserver(layoutFull).observe(screenWrap);
+$("scfit").onclick = () => { autoFit.checked = true; layoutFull(); };
+$("sc100").onclick = () => { if (!vw) return; autoFit.checked = false; scale.value = String(Math.min(300, Math.max(10, Math.round(vw * 100 / screenWrap.clientWidth)))); layoutFull(); };
+layoutFull();
 
 // ---- terminals (xterm.js) ----
 function makeTerm(host: HTMLElement) {
