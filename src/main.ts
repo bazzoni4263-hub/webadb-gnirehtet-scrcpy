@@ -116,7 +116,7 @@ $("m").onclick = async () => {
     log("pushing scrcpy server...");
     const bytes = new Uint8Array(await (await fetch("/scrcpy-server-v" + SERVER_VERSION)).arrayBuffer());
     await AdbScrcpyClient.pushServer(adb!, new ReadableStream({ start(c) { c.enqueue(bytes); c.close(); } }) as any, SERVER_PATH);
-    const options = new AdbScrcpyOptions3_3_3({ audio: false, control: true, maxSize: +($("scq") as HTMLSelectElement).value, videoBitRate: +($("scb") as HTMLSelectElement).value * 1_000_000, maxFps: +($("scf") as HTMLSelectElement).value, videoCodec: ($("scc") as HTMLSelectElement).value } as any);
+    const options = new AdbScrcpyOptions3_3_3({ audio: false, control: true, maxSize: +($("scq") as HTMLSelectElement).value, videoBitRate: Math.round((+($("scbc") as HTMLInputElement).value || +($("scb") as HTMLSelectElement).value) * 1_000_000), maxFps: +($("scf") as HTMLSelectElement).value, videoCodec: ($("scc") as HTMLSelectElement).value } as any);
     log("starting scrcpy...");
     scrcpy = await AdbScrcpyClient.start(adb!, SERVER_PATH, options);
     scrcpy.output.pipeTo(new WritableStream({ write: (l: string) => { log("[scrcpy] " + l); } }) as any).catch(() => {});
@@ -895,6 +895,7 @@ for (const id of ["scq", "scb", "scf", "scc"]) {
   const el = $(id) as HTMLSelectElement; const v = localStorage.getItem("wa_" + id); if (v) el.value = v;
   el.addEventListener("change", () => localStorage.setItem("wa_" + id, el.value));
 }
+{ const c = $("scbc") as HTMLInputElement; const v = localStorage.getItem("wa_scbc"); if (v) c.value = v; c.addEventListener("input", () => localStorage.setItem("wa_scbc", c.value)); }
 const ac = $("autoconn") as HTMLInputElement; ac.checked = localStorage.getItem("wa_autoconn") === "1";
 ac.onchange = () => localStorage.setItem("wa_autoconn", ac.checked ? "1" : "0");
 async function tryAuto() { if (!ac.checked || adb || !mgr) return; const d = await mgr.getDevices(); if (d.length === 1) { log("auto-connecting to " + d[0].name); connectDevice(d[0]); } }
