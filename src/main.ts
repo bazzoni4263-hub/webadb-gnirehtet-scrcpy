@@ -194,6 +194,10 @@ function layoutFull() {
   } else { canvas.style.width = scale.value + "%"; canvas.style.height = ""; }
   $("scaleval").textContent = (autoFit.checked ? "auto " : "") + scale.value + "%";
 }
+const posSel = $("scpos") as HTMLSelectElement;
+const applyPos = () => { canvas.style.margin = posSel.value === "center" ? "auto" : posSel.value === "topcenter" ? "0 auto" : "0"; localStorage.setItem("wa_scpos", posSel.value); };
+{ const v = localStorage.getItem("wa_scpos"); if (v) posSel.value = v; }
+posSel.onchange = applyPos; applyPos();
 scale.oninput = () => { autoFit.checked = false; layoutFull(); };
 autoFit.onchange = layoutFull;
 $("scfull").onclick = async () => {
