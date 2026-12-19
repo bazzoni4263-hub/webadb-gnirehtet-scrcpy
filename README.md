@@ -39,10 +39,12 @@ The page has a left sidebar like app.webadb.com. Everything shares one USB conne
 4b. **Apps**: list user (or all) apps, Open, Stop, Clear data, Disable/Enable, Extract APK, Uninstall.
 4c. **Quick Settings**: Wi-Fi, data, Bluetooth, airplane, stay awake, show touches, animations, dark mode, brightness, screen timeout, density/resolution (with reset), send text, open URL, dial.
 5. **Shell**: interactive `adb shell` on the phone.
+5b. **Command Runner**: run shell commands/scripts (optionally as root) with live output, history, and saved snippets (a few useful ones included). Ctrl+Enter runs.
+5c. **Monitor**: live CPU, RAM, battery and network graphs, plus a process list by memory with Kill.
 6. **Install APK**: choose or drag `.apk` files -> Install (optionally with root). Split apps, list installed apps, uninstall.
-7. **Logcat**: choose buffer/format/level, Start, regex filter, pause, save, clear.
+7. **Logcat**: choose buffer/format/level, optionally an app package (only that app) and presets (Crashes, ANR, Wi-Fi, Bluetooth), Start, regex filter, pause, save, clear.
 8. **Device Info**: model, Android, build, battery, storage, screen, IP, all properties with search.
-9. **Framebuffer**: capture framebuffer or a `screencap` screenshot, save as PNG.
+9. **Framebuffer**: capture framebuffer or a `screencap` screenshot, save as PNG; also a Screen recorder that uses the phone's own `screenrecord` encoder and downloads the .mp4.
 10. **Bug Report**: generates and downloads a bugreport (.zip or .txt).
 11. **Power**: reboot, recovery, bootloader, fastbootd, sideload, EDL, Samsung Odin, power off; power/volume/home/back/recents keys, notifications, unlock swipe.
 12. **TCP/IP**: show listen addresses and Wi-Fi IP, enable/disable wireless adb.
@@ -59,6 +61,7 @@ cd src && npm install && npm run build
 `setup.sh` installs the bundled scrcpy v5.1 + adb (`scrcpy --version`, `adb version`). A Codespace can't see your USB phone, so these only help with network ADB.
 
 ## Notes
+- Sidebar has a **Toggle dark theme** link (remembered).
 - Only one program can hold the USB device: close other WebADB tabs, and run `adb kill-server` on your computer if pairing fails.
 - Codespace terminal is a real shell: never make port 8080 Public. It also needs the token.
 - scrcpy server v3.3.3 (in `web/`) is used by the page to match the library.

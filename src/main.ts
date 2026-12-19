@@ -21,7 +21,7 @@ let scrcpy: AdbScrcpyClient<any> | undefined;
 let decoder: WebCodecsVideoDecoder | undefined;
 let vw = 0, vh = 0;
 const mgr = AdbDaemonWebUsbDeviceManager.BROWSER;
-const buttons = ["i", "s", "x", "m", "ms", "kb", "kh", "kr", "rot", "sh", "apkgo", "apkun", "apkls", "appsload", "lcstart", "lcclear", "difresh", "fbgrab", "fbshot", "bgo", "tcp-refresh", "tcp-set", "tcp-off", "rvl", "rvall"];
+const buttons = ["i", "s", "x", "m", "ms", "kb", "kh", "kr", "rot", "sh", "apkgo", "apkun", "apkls", "appsload", "runbtn", "monstart", "psload", "frstart", "frstop", "lcstart", "lcclear", "difresh", "fbgrab", "fbshot", "bgo", "tcp-refresh", "tcp-set", "tcp-off", "rvl", "rvall"];
 const setEnabled = (on: boolean) => buttons.forEach(b => (($(b) as HTMLButtonElement).disabled = !on));
 const withTimeout = <T,>(p: Promise<T>, ms: number, msg: string) =>
   Promise.race([p, new Promise<T>((_, no) => setTimeout(() => no(new Error(msg)), ms))]);
@@ -625,7 +625,10 @@ const lcSchedule = () => { if (!lcDirty && !lcPaused) { lcDirty = true; requestA
 $("lcstart").onclick = async () => {
   if (lcProc) { try { await lcProc.kill(); } catch {} lcProc = undefined; ($("lcstart") as HTMLButtonElement).textContent = "Start"; return; }
   const buf = ($("lcbuf") as HTMLSelectElement).value, fmt = ($("lcfmt") as HTMLSelectElement).value, lvl = ($("lclvl") as HTMLSelectElement).value;
-  const cmd = "logcat -v " + fmt + " -b " + buf + " *:" + lvl + (($("lcdump") as HTMLInputElement).checked ? " -d" : "");
+  let pidArg = "";
+  const lcp = ($("lcpkg") as HTMLInputElement).value.trim();
+  if (lcp) { const pid = (await sh("pidof -s " + lcp + " 2>&1")).trim(); if (/^\d+$/.test(pid)) pidArg = " --pid=" + pid; else log("logcat: package " + lcp + " is not running; showing all"); }
+  const cmd = "logcat -v " + fmt + " -b " + buf + pidArg + " *:" + lvl + (($("lcdump") as HTMLInputElement).checked ? " -d" : "");
   try {
     lcProc = await adb!.subprocess.noneProtocol.spawn(cmd);
     ($("lcstart") as HTMLButtonElement).textContent = "Stop";
@@ -901,3 +904,118 @@ ac.onchange = () => localStorage.setItem("wa_autoconn", ac.checked ? "1" : "0");
 async function tryAuto() { if (!ac.checked || adb || !mgr) return; const d = await mgr.getDevices(); if (d.length === 1) { log("auto-connecting to " + d[0].name); connectDevice(d[0]); } }
 navigator.usb?.addEventListener("connect", () => setTimeout(tryAuto, 800));
 setTimeout(tryAuto, 300);
+
+// ======== suggestions 2: command runner ========
+let runProc: any;
+const rout = $("rout") as HTMLElement;
+const histKey = "wa_hist", snipKey = "wa_snips";
+const loadJ = <T,>(k: string, d: T): T => { try { return JSON.parse(localStorage.getItem(k) ?? "") as T; } catch { return d; } };
+function renderRunLists() {
+  const hist = loadJ<string[]>(histKey, []); const hs = $("rhist") as HTMLSelectElement; hs.textContent = "";
+  hs.appendChild(new Option("History...", ""));
+  hist.forEach(h => hs.appendChild(new Option(h.length > 70 ? h.slice(0, 70) + "..." : h.replace(/\n/g, " ; "), h)));
+  const snips = loadJ<Record<string, string>>(snipKey, {}); const box = $("rsnips"); box.textContent = "";
+  for (const [name, cmd] of Object.entries(snips)) {
+    const b = document.createElement("button"); b.textContent = name; b.onclick = () => { ($("rcmd") as HTMLTextAreaElement).value = cmd; };
+    const x = document.createElement("button"); x.textContent = "x"; x.title = "delete snippet"; x.onclick = () => { delete snips[name]; localStorage.setItem(snipKey, JSON.stringify(snips)); renderRunLists(); };
+    box.appendChild(b); box.appendChild(x); box.appendChild(document.createTextNode(" "));
+  }
+}
+($("rhist") as HTMLSelectElement).onchange = e => { const v = (e.target as HTMLSelectElement).value; if (v) ($("rcmd") as HTMLTextAreaElement).value = v; };
+$("rsave").onclick = () => { const c = ($("rcmd") as HTMLTextAreaElement).value.trim(); if (!c) return; const n = prompt("Snippet name"); if (!n) return; const sn = loadJ<Record<string, string>>(snipKey, {}); sn[n] = c; localStorage.setItem(snipKey, JSON.stringify(sn)); renderRunLists(); };
+$("runbtn").onclick = async () => {
+  const script = ($("rcmd") as HTMLTextAreaElement).value.trim(); if (!script || !adb) return;
+  const hist = loadJ<string[]>(histKey, []).filter(h => h !== script); hist.unshift(script); localStorage.setItem(histKey, JSON.stringify(hist.slice(0, 30))); renderRunLists();
+  rout.textContent = "";
+  try {
+    runProc = await adb.subprocess.noneProtocol.spawn(chk("rroot") ? "su -c " + q(script) + " 2>&1" : "sh -c " + q(script) + " 2>&1");
+    ($("rstop") as HTMLButtonElement).disabled = false;
+    const r = runProc.output.getReader(); const d = new TextDecoder();
+    for (;;) { const { done, value } = await r.read(); if (done) break; rout.textContent += d.decode(value, { stream: true }); if (rout.textContent!.length > 400000) rout.textContent = rout.textContent!.slice(-300000); rout.scrollTop = rout.scrollHeight; }
+    rout.textContent += "\n[finished]";
+  } catch (e) { rout.textContent += "\n[error: " + e + "]"; }
+  runProc = undefined; ($("rstop") as HTMLButtonElement).disabled = true;
+};
+$("rstop").onclick = async () => { try { await runProc?.kill(); } catch {} };
+$("rcopy").onclick = () => navigator.clipboard.writeText(rout.textContent ?? "");
+$("rcmd").addEventListener("keydown", e => { if ((e as KeyboardEvent).ctrlKey && (e as KeyboardEvent).key === "Enter") $("runbtn").click(); });
+if (!Object.keys(loadJ<Record<string, string>>(snipKey, {})).length) localStorage.setItem(snipKey, JSON.stringify({
+  "Top apps by memory": "dumpsys meminfo | head -40", "Wi-Fi info": "dumpsys wifi | grep -iE 'ssid|rssi|frequency|link speed' | head", "Battery": "dumpsys battery",
+  "Disk usage": "df -h", "Network": "ip addr; ip route", "Running services": "dumpsys activity services | head -60", "Current app": "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'" }));
+renderRunLists();
+
+// ======== suggestions 2: monitor ========
+type Series = { name: string; color: string; data: number[] };
+const HIST = 90;
+const charts: Record<string, Series[]> = { cpu: [{ name: "CPU %", color: "#d33", data: [] }], mem: [{ name: "RAM used %", color: "#36c", data: [] }], temp: [{ name: "Battery C", color: "#c60", data: [] }, { name: "Battery %", color: "#2a2", data: [] }], net: [{ name: "Down KB/s", color: "#07a", data: [] }, { name: "Up KB/s", color: "#a07", data: [] }] };
+function drawChart(id: string, fixedMax?: number) {
+  const c = $("mon-" + id) as HTMLCanvasElement; const g = c.getContext("2d")!; const W = c.width, H = c.height; g.clearRect(0, 0, W, H);
+  g.fillStyle = "#fafafa"; g.fillRect(0, 0, W, H);
+  const all = charts[id].flatMap(x => x.data); const max = fixedMax ?? Math.max(1, ...all) * 1.15;
+  g.strokeStyle = "#ddd"; g.lineWidth = 1; for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(0, H * i / 4); g.lineTo(W, H * i / 4); g.stroke(); }
+  let lx = 6;
+  for (const sr of charts[id]) {
+    g.strokeStyle = sr.color; g.lineWidth = 2; g.beginPath();
+    sr.data.forEach((v, i) => { const x = i * W / (HIST - 1), y = H - Math.min(1, v / max) * (H - 18) - 4; i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke();
+    g.fillStyle = sr.color; g.font = "12px sans-serif"; const last = sr.data.length ? sr.data[sr.data.length - 1].toFixed(1) : "-"; const t = sr.name + " " + last; g.fillText(t, lx, 12); lx += g.measureText(t).width + 14;
+  }
+}
+let monTimer: number | undefined; let prevCpu: [number, number] | undefined; let prevNet: [number, number, number] | undefined;
+const push = (id: string, i: number, v: number) => { const d = charts[id][i].data; d.push(v); if (d.length > HIST) d.shift(); };
+async function monTick() {
+  if (!adb) return;
+  try {
+    const out = await readText((await adb.subprocess.noneProtocol.spawn("sh -c " + q("head -1 /proc/stat; echo ==; head -3 /proc/meminfo; echo ==; cat /proc/net/dev; echo ==; dumpsys battery") + " 2>&1")).output);
+    const [stat, mem, net, bat] = out.split("==\n");
+    const cp = stat.trim().split(/\s+/).slice(1).map(Number); const tot = cp.reduce((a, b) => a + b, 0), idle = cp[3] + (cp[4] || 0);
+    if (prevCpu) { const dt = tot - prevCpu[0], di = idle - prevCpu[1]; if (dt > 0) push("cpu", 0, 100 * (1 - di / dt)); } prevCpu = [tot, idle];
+    const mv = (k: string) => +(new RegExp(k + ":\\s+(\\d+)").exec(mem)?.[1] ?? 0); const mt = mv("MemTotal"), ma = mv("MemAvailable") || mv("MemFree"); if (mt) push("mem", 0, 100 * (1 - ma / mt));
+    let rx = 0, tx = 0; for (const l of net.split("\n")) { const m = /^\s*([\w.@-]+):\s*(\d+)(?:\s+\d+){7}\s+(\d+)/.exec(l); if (m && m[1] !== "lo") { rx += +m[2]; tx += +m[3]; } }
+    const now = Date.now(); if (prevNet) { const dt = (now - prevNet[0]) / 1000; push("net", 0, Math.max(0, (rx - prevNet[1]) / 1024 / dt)); push("net", 1, Math.max(0, (tx - prevNet[2]) / 1024 / dt)); } prevNet = [now, rx, tx];
+    const lvl = +(/level: (\d+)/.exec(bat)?.[1] ?? NaN), tmp = +(/temperature: (\d+)/.exec(bat)?.[1] ?? NaN);
+    if (!isNaN(tmp)) push("temp", 0, tmp / 10); if (!isNaN(lvl)) push("temp", 1, lvl);
+    drawChart("cpu", 100); drawChart("mem", 100); drawChart("temp", 100); drawChart("net");
+  } catch (e) { log("monitor: " + e); }
+}
+$("monstart").onclick = () => {
+  if (monTimer) { clearInterval(monTimer); monTimer = undefined; $("monstart").textContent = "Start monitor"; return; }
+  prevCpu = undefined; prevNet = undefined; $("monstart").textContent = "Stop monitor"; monTick(); monTimer = window.setInterval(monTick, +($("monint") as HTMLSelectElement).value);
+};
+["cpu", "mem", "temp", "net"].forEach(id => drawChart(id, id === "net" ? undefined : 100));
+$("psload").onclick = async () => {
+  try {
+    const o = await readText((await adb!.subprocess.noneProtocol.spawn("ps -A -o PID,RSS,NAME 2>&1 | sort -k2 -n -r | head -40")).output);
+    const box = $("pslist"); box.textContent = "";
+    for (const l of o.split("\n")) {
+      const m = /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(l); if (!m) continue;
+      const d = document.createElement("div"); d.style.cssText = "font:12px monospace;padding:1px 0";
+      d.textContent = m[1].padStart(6) + "  " + (+m[2] / 1024).toFixed(1).padStart(8) + " MB  " + m[3] + "  ";
+      const b = document.createElement("button"); b.textContent = "Kill"; b.onclick = async () => log("kill " + m[1] + ": " + (await sh("kill -9 " + m[1] + " 2>&1") || "sent")); d.appendChild(b); box.appendChild(d);
+    }
+  } catch (e) { log("ps failed: " + e); }
+};
+
+// ======== suggestions 2: on-device screen recorder (screenrecord) ========
+let frBusy = false;
+$("frstart").onclick = async () => {
+  if (frBusy || !adb) return;
+  frBusy = true; const st = $("frstatus");
+  const secs = Math.max(1, Math.min(10800, +($("frsecs") as HTMLInputElement).value || 30)), mb = +($("frmb") as HTMLInputElement).value || 20, size = ($("frsize") as HTMLSelectElement).value;
+  const file = "/data/local/tmp/rec_" + Date.now() + ".mp4";
+  try {
+    st.textContent = "recording " + secs + "s ... (Stop now to finish early)";
+    const out = await readText((await adb.subprocess.noneProtocol.spawn("screenrecord --bit-rate " + Math.round(mb * 1e6) + (size ? " --size " + size : "") + " --time-limit " + secs + " " + file + " 2>&1")).output);
+    if (out) log("screenrecord: " + out);
+    st.textContent = "downloading...";
+    const sync = await adb.sync(); try { await saveStream("screenrecord-" + Date.now() + ".mp4", sync.read(file) as any); } finally { await sync.dispose(); }
+    await sh("rm -f " + file); st.textContent = "saved";
+  } catch (e) { st.textContent = "failed: " + e; log("screenrecord failed: " + e); }
+  frBusy = false;
+};
+$("frstop").onclick = async () => { try { await sh("pkill -2 screenrecord 2>&1 || killall -2 screenrecord 2>&1"); } catch (e) { log("stop failed: " + e); } };
+
+// ======== suggestions 2: logcat presets + dark theme ========
+document.querySelectorAll<HTMLElement>("[data-lcp]").forEach(b => b.onclick = () => { const [f, l] = b.dataset.lcp!.split("::"); ($("lcfilter") as HTMLInputElement).value = f; if (l) ($("lclvl") as HTMLSelectElement).value = l; lcRender(); });
+const darkOn = () => document.documentElement.classList.toggle("dark", localStorage.getItem("wa_dark") === "1");
+darkOn();
+$("darktoggle").onclick = () => { localStorage.setItem("wa_dark", localStorage.getItem("wa_dark") === "1" ? "0" : "1"); darkOn(); };

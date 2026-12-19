@@ -15,9 +15,12 @@ button{cursor:pointer} button:disabled{cursor:default}
 .pwgrid button{margin:3px;padding:8px 12px} .pwdanger button{background:#fdecea;border:1px solid #e0a09a}
 @media(max-width:700px){body{flex-direction:column}#nav{width:auto;height:auto;position:static;display:flex;flex-wrap:wrap}}
 #screenwrap:fullscreen{width:100vw;height:100vh;overflow:hidden}
+html.dark{filter:invert(.92) hue-rotate(180deg);background:#fff}
+html.dark canvas,html.dark #adbterm,html.dark #csterm,html.dark #lcout,html.dark img{filter:invert(1) hue-rotate(180deg)}
+html.dark #screenwrap:fullscreen canvas{filter:none}
 </style>
 <body>
-<div id=nav><h1>WebADB</h1><a data-nav="connect">Connection</a><a data-nav="gnirehtet">gnirehtet</a><a data-nav="scrcpy">Scrcpy</a><a data-nav="files">File Manager</a><a data-nav="apps">Apps</a><a data-nav="quick">Quick Settings</a><a data-nav="shell">Shell</a><a data-nav="apk">Install APK</a><a data-nav="logcat">Logcat</a><a data-nav="info">Device Info</a><a data-nav="frame">Framebuffer</a><a data-nav="bug">Bug Report</a><a data-nav="power">Power</a><a data-nav="tcp">TCP/IP</a><a data-nav="packets">Packet Log</a><a data-nav="reverse">Reverse Tunnels</a><a data-nav="csterm">Codespace Terminal</a></div>
+<div id=nav><h1>WebADB</h1><a data-nav="connect">Connection</a><a data-nav="gnirehtet">gnirehtet</a><a data-nav="scrcpy">Scrcpy</a><a data-nav="files">File Manager</a><a data-nav="apps">Apps</a><a data-nav="quick">Quick Settings</a><a data-nav="shell">Shell</a><a data-nav="apk">Install APK</a><a data-nav="run">Command Runner</a><a data-nav="monitor">Monitor</a><a data-nav="logcat">Logcat</a><a data-nav="info">Device Info</a><a data-nav="frame">Framebuffer</a><a data-nav="bug">Bug Report</a><a data-nav="power">Power</a><a data-nav="tcp">TCP/IP</a><a data-nav="packets">Packet Log</a><a data-nav="reverse">Reverse Tunnels</a><a data-nav="csterm">Codespace Terminal</a><a id=darktoggle style="margin-top:10px;border-top:1px solid #3a4458">Toggle dark theme</a></div>
 <div id=main>
 <section data-tab=connect><h2>Connection</h2><div class=box>
 <p>Phone: USB debugging on, unlocked, USB mode File transfer. Use Chrome/Edge in its own tab.</p>
@@ -104,11 +107,25 @@ Package: <input id=apkpkg placeholder="com.example.app" style="width:30%"> <labe
 </div>
 </section>
 
+<section data-tab=run><h2>Command Runner</h2><div class=box>
+<textarea id=rcmd rows=5 style="width:98%;font:13px monospace" placeholder="Shell commands (Ctrl+Enter to run), e.g. dumpsys battery"></textarea><br>
+<button id=runbtn disabled>Run</button><button id=rstop disabled>Stop</button><label><input type=checkbox id=rroot> as root (su)</label>
+<select id=rhist></select><button id=rsave>Save as snippet</button><button id=rcopy>Copy output</button>
+<div id=rsnips style="margin-top:6px"></div></div>
+<pre id=rout style="background:#111;color:#ddd;padding:8px;min-height:200px;max-height:55vh;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:12px"></pre></section>
+
+<section data-tab=monitor><h2>Monitor</h2><div class=box>
+<button id=monstart disabled>Start monitor</button> every <select id=monint><option value=1000>1 s</option><option value=2000 selected>2 s</option><option value=5000>5 s</option></select>
+<small>Live CPU, RAM, battery and network (whole-phone totals).</small><br>
+<canvas id=mon-cpu width=440 height=110></canvas> <canvas id=mon-mem width=440 height=110></canvas>
+<canvas id=mon-temp width=440 height=110></canvas> <canvas id=mon-net width=440 height=110></canvas></div>
+<div class=box><button id=psload disabled>Load processes (by memory)</button> <small>Killing other apps' processes may need root.</small><div id=pslist style="margin-top:6px"></div></div></section>
+
 <section data-tab=logcat><h2>Logcat</h2><div class=box>
 Buffer <select id=lcbuf><option>main,system,crash</option><option>all</option><option>main</option><option>system</option><option>crash</option><option>events</option><option>radio</option><option>kernel</option></select>
 Format <select id=lcfmt><option>threadtime</option><option>brief</option><option>time</option><option>long</option><option>tag</option></select>
 Level <select id=lclvl><option value=V>Verbose</option><option value=D>Debug</option><option value=I>Info</option><option value=W>Warn</option><option value=E>Error</option><option value=F>Fatal</option></select>
-<label><input type=checkbox id=lcdump> dump and exit</label><br>
+<label><input type=checkbox id=lcdump> dump and exit</label><br>App package (only that app) <input id=lcpkg placeholder="com.example.app" style="width:22%"> Presets: <button data-lcp="FATAL|AndroidRuntime|crash::W">Crashes</button><button data-lcp="ANR in|am_anr::W">ANR</button><button data-lcp="wifi|wpa_supplicant|WifiStateMachine::I">Wi-Fi</button><button data-lcp="bluetooth|bt_::I">Bluetooth</button><button data-lcp="::V">Reset</button><br>
 <button id=lcstart disabled>Start</button><button id=lcpause>Pause</button><button id=lcclear disabled>Clear on device</button><button id=lcwipe>Clear view</button><button id=lcsave>Save</button>
 Filter (regex) <input id=lcfilter style="width:25%"> <label><input type=checkbox id=lcscroll checked> auto-scroll</label></div>
 <div id=lcout style="background:#111;color:#ddd;font:12px monospace;height:480px;overflow:auto;padding:6px;white-space:pre-wrap;word-break:break-all"></div></section>
@@ -122,6 +139,11 @@ Filter (regex) <input id=lcfilter style="width:25%"> <label><input type=checkbox
 <button id=fbgrab disabled>Capture framebuffer</button> <button id=fbshot disabled>Screenshot (screencap)</button>
 <label><input type=checkbox id=fbroot> screenshot as root</label> <button id=fbsave>Save PNG</button>
 <p><small>Framebuffer is blocked on newer Android; use Screenshot if it fails.</small></p>
+<div class=box style="margin-top:10px"><h3 style="margin:0 0 6px">Screen recorder (on the phone)</h3>
+Seconds <input id=frsecs value=30 style="width:60px"> Bitrate <input id=frmb value=20 style="width:50px"> Mbps
+Size <select id=frsize><option value="">native</option><option value=1280x720>1280x720</option><option value=1920x1080>1920x1080</option></select>
+<button id=frstart disabled>Record</button><button id=frstop disabled>Stop now</button> <span id=frstatus></span>
+<br><small>Uses the phone's own encoder (best quality), then downloads the .mp4 and deletes it from the phone.</small></div>
 <canvas id=fbcanvas style="max-width:100%;background:#000"></canvas></section>
 
 <section data-tab=bug><h2>Bug Report</h2><div class=box>
