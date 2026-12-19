@@ -116,7 +116,7 @@ $("m").onclick = async () => {
     log("pushing scrcpy server...");
     const bytes = new Uint8Array(await (await fetch("/scrcpy-server-v" + SERVER_VERSION)).arrayBuffer());
     await AdbScrcpyClient.pushServer(adb!, new ReadableStream({ start(c) { c.enqueue(bytes); c.close(); } }) as any, SERVER_PATH);
-    const options = new AdbScrcpyOptions3_3_3({ audio: false, control: true, maxSize: +($("scq") as HTMLSelectElement).value, videoBitRate: +($("scb") as HTMLSelectElement).value * 1_000_000 } as any);
+    const options = new AdbScrcpyOptions3_3_3({ audio: false, control: true, maxSize: +($("scq") as HTMLSelectElement).value, videoBitRate: +($("scb") as HTMLSelectElement).value * 1_000_000, maxFps: +($("scf") as HTMLSelectElement).value, videoCodec: ($("scc") as HTMLSelectElement).value } as any);
     log("starting scrcpy...");
     scrcpy = await AdbScrcpyClient.start(adb!, SERVER_PATH, options);
     scrcpy.output.pipeTo(new WritableStream({ write: (l: string) => { log("[scrcpy] " + l); } }) as any).catch(() => {});
