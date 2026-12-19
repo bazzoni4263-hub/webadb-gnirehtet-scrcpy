@@ -2,7 +2,7 @@ import { Adb, AdbDaemonTransport } from "@yume-chan/adb";
 import { AdbDaemonWebUsbDeviceManager, type AdbDaemonWebUsbDevice } from "@yume-chan/adb-daemon-webusb";
 import AdbWebCredentialStore from "@yume-chan/adb-credential-web";
 import { AdbScrcpyClient, AdbScrcpyOptions3_3_3 } from "@yume-chan/adb-scrcpy";
-import { AndroidKeyCode, AndroidKeyEventAction, AndroidMotionEventAction, AndroidMotionEventButton, ScrcpyPointerId } from "@yume-chan/scrcpy";
+import { AndroidScreenPowerMode, AndroidKeyCode, AndroidKeyEventAction, AndroidMotionEventAction, AndroidMotionEventButton, ScrcpyPointerId } from "@yume-chan/scrcpy";
 import { BugReport } from "@yume-chan/android-bin";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -21,7 +21,7 @@ let scrcpy: AdbScrcpyClient<any> | undefined;
 let decoder: WebCodecsVideoDecoder | undefined;
 let vw = 0, vh = 0;
 const mgr = AdbDaemonWebUsbDeviceManager.BROWSER;
-const buttons = ["i", "s", "x", "m", "ms", "kb", "kh", "kr", "rot", "sh", "apkgo", "apkun", "apkls", "lcstart", "lcclear", "difresh", "fbgrab", "fbshot", "bgo", "tcp-refresh", "tcp-set", "tcp-off", "rvl", "rvall"];
+const buttons = ["i", "s", "x", "m", "ms", "kb", "kh", "kr", "rot", "sh", "apkgo", "apkun", "apkls", "appsload", "lcstart", "lcclear", "difresh", "fbgrab", "fbshot", "bgo", "tcp-refresh", "tcp-set", "tcp-off", "rvl", "rvall"];
 const setEnabled = (on: boolean) => buttons.forEach(b => (($(b) as HTMLButtonElement).disabled = !on));
 const withTimeout = <T,>(p: Promise<T>, ms: number, msg: string) =>
   Promise.race([p, new Promise<T>((_, no) => setTimeout(() => no(new Error(msg)), ms))]);
@@ -148,7 +148,8 @@ const touch = (action: AndroidMotionEventAction, e: PointerEvent, pressure: numb
     actionButton: AndroidMotionEventButton.Primary, buttons: AndroidMotionEventButton.Primary } as any).catch(err => log("touch: " + err));
 };
 let down = false;
-canvas.addEventListener("pointerdown", e => { canvas.focus(); canvas.setPointerCapture(e.pointerId); down = true; touch(AndroidMotionEventAction.Down, e, 1); });
+canvas.addEventListener("contextmenu", e => e.preventDefault());
+canvas.addEventListener("pointerdown", e => { if (e.button === 2) { e.preventDefault(); press(AndroidKeyCode.AndroidBack).catch(() => {}); return; } if (e.button === 1) { e.preventDefault(); press(AndroidKeyCode.AndroidHome).catch(() => {}); return; } canvas.focus(); canvas.setPointerCapture(e.pointerId); down = true; touch(AndroidMotionEventAction.Down, e, 1); });
 canvas.addEventListener("pointermove", e => { if (down) touch(AndroidMotionEventAction.Move, e, 1); });
 canvas.addEventListener("pointerup", e => { if (down) { down = false; touch(AndroidMotionEventAction.Up, e, 0); } });
 canvas.addEventListener("pointercancel", e => { if (down) { down = false; touch(AndroidMotionEventAction.Up, e, 0); } });
@@ -169,6 +170,7 @@ const special: Record<string, number> = { Enter: AndroidKeyCode.Enter, Backspace
   Escape: AndroidKeyCode.AndroidBack, ArrowUp: AndroidKeyCode.ArrowUp, ArrowDown: AndroidKeyCode.ArrowDown,
   ArrowLeft: AndroidKeyCode.ArrowLeft, ArrowRight: AndroidKeyCode.ArrowRight, Delete: AndroidKeyCode.Delete };
 canvas.addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") { e.preventDefault(); pasteToPhone(); return; }
   if (!scrcpy?.controller || e.ctrlKey || e.metaKey) return;
   if (special[e.key] !== undefined) { e.preventDefault(); press(special[e.key]).catch(err => log("key: " + err)); }
   else if (e.key.length === 1) { e.preventDefault(); scrcpy.controller.injectText(e.key).catch(err => log("text: " + err)); }
@@ -799,3 +801,102 @@ $("pksave").onclick = () => {
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: "application/json" })); a.download = "adb-packets.json"; a.click();
 };
 setInterval(() => { if (pkAuthNote) $("pkcount").textContent = pkts.length + " stored / " + pkTotal + " total packets | last handshake: " + pkAuthNote; }, 1000);
+
+// ======== suggestions: scrcpy extras ========
+async function pasteToPhone() {
+  try { const t = await navigator.clipboard.readText(); if (!t) return log("clipboard is empty"); if (!scrcpy?.controller) return log("start scrcpy first"); await scrcpy.controller.injectText(t); log("pasted " + t.length + " chars"); }
+  catch (e) { log("paste failed: " + e); }
+}
+$("scpaste").onclick = pasteToPhone;
+$("scshot").onclick = () => { const c = $("screen") as HTMLCanvasElement; if (!vw) return log("start scrcpy first"); c.toBlob(b => { if (!b) return; const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "phone-" + Date.now() + ".png"; a.click(); }); };
+let rec: MediaRecorder | undefined; let recChunks: Blob[] = [];
+$("screc").onclick = () => {
+  const btn = $("screc");
+  if (rec) { rec.stop(); return; }
+  if (!vw) return log("start scrcpy first");
+  const stream = ($("screen") as HTMLCanvasElement).captureStream(30);
+  const mime = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"].find(m => MediaRecorder.isTypeSupported(m));
+  rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8_000_000 }); recChunks = [];
+  rec.ondataavailable = e => e.data.size && recChunks.push(e.data);
+  rec.onstop = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(recChunks, { type: "video/webm" })); a.download = "phone-recording-" + Date.now() + ".webm"; a.click(); rec = undefined; btn.textContent = "Record"; log("recording saved"); };
+  rec.start(1000); btn.textContent = "Stop recording"; log("recording...");
+};
+let displayOff = false;
+$("scoff").onclick = async () => { if (!scrcpy?.controller) return log("start scrcpy first"); displayOff = !displayOff; try { await scrcpy.controller.setScreenPowerMode(displayOff ? AndroidScreenPowerMode.Off : AndroidScreenPowerMode.Normal); $("scoff").textContent = displayOff ? "Phone screen on" : "Phone screen off"; } catch (e) { log("screen power: " + e); } };
+
+// ======== suggestions: quick settings ========
+const QS: [string, string, string][] = [
+  ["Wi-Fi", "svc wifi enable", "svc wifi disable"],
+  ["Mobile data", "svc data enable", "svc data disable"],
+  ["Bluetooth", "svc bluetooth enable", "svc bluetooth disable"],
+  ["Airplane mode", "cmd connectivity airplane-mode enable", "cmd connectivity airplane-mode disable"],
+  ["Stay awake while charging", "svc power stayon true", "svc power stayon false"],
+  ["Show touches", "settings put system show_touches 1", "settings put system show_touches 0"],
+  ["Pointer location overlay", "settings put system pointer_location 1", "settings put system pointer_location 0"],
+  ["Auto-rotate", "settings put system accelerometer_rotation 1", "settings put system accelerometer_rotation 0"],
+  ["Animations", "settings put global window_animation_scale 1; settings put global transition_animation_scale 1; settings put global animator_duration_scale 1", "settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0"],
+  ["Dark mode", "cmd uimode night yes", "cmd uimode night no"],
+  ["Do not disturb", "cmd notification set_dnd on", "cmd notification set_dnd off"],
+  ["Battery saver", "settings put global low_power 1", "settings put global low_power 0"],
+];
+const qsBox = $("qsbox");
+for (const [label, on, off] of QS) {
+  const d = document.createElement("div"); d.style.cssText = "padding:3px 0;border-bottom:1px solid #eee";
+  const sp = document.createElement("span"); sp.style.cssText = "display:inline-block;width:240px"; sp.textContent = label; d.appendChild(sp);
+  for (const [t, c] of [["On", on], ["Off", off]] as const) { const b = document.createElement("button"); b.textContent = t; b.onclick = async () => { if (!adb) return log("connect a device first"); try { const o = await sh(c + " 2>&1"); log(label + " " + t + (o ? ": " + o : ": ok")); } catch (e) { log(label + " failed: " + e); } }; d.appendChild(b); }
+  qsBox.appendChild(d);
+}
+const qsRun = async (c: string, label: string) => { if (!adb) return log("connect a device first"); try { const o = await sh(c + " 2>&1"); log(label + (o ? ": " + o : ": ok")); } catch (e) { log(label + " failed: " + e); } };
+($("qsbright") as HTMLInputElement).onchange = e => qsRun("settings put system screen_brightness_mode 0; settings put system screen_brightness " + (e.target as HTMLInputElement).value, "brightness");
+($("qstimeout") as HTMLSelectElement).onchange = e => qsRun("settings put system screen_off_timeout " + (e.target as HTMLSelectElement).value, "screen timeout");
+$("qsdens").onclick = () => { const v = ($("qsdensv") as HTMLInputElement).value; if (v) qsRun("wm density " + (+v), "density"); };
+$("qsdensr").onclick = () => qsRun("wm density reset", "density reset");
+$("qssize").onclick = () => { const v = ($("qssizev") as HTMLInputElement).value.trim(); if (/^\d+x\d+$/.test(v)) qsRun("wm size " + v, "size"); else log("size must look like 1080x2400"); };
+$("qssizer").onclick = () => qsRun("wm size reset", "size reset");
+$("qstext").onclick = () => { const v = ($("qstextv") as HTMLInputElement).value; if (v) qsRun("input text " + q(v.replace(/ /g, "%s")), "send text"); };
+$("qsurl").onclick = () => { const v = ($("qsurlv") as HTMLInputElement).value.trim(); if (v) qsRun("am start -a android.intent.action.VIEW -d " + q(v), "open url"); };
+$("qsdial").onclick = () => { const v = ($("qsdialv") as HTMLInputElement).value.trim(); if (v) qsRun("am start -a android.intent.action.DIAL -d " + q("tel:" + v), "dial"); };
+
+// ======== suggestions: apps manager ========
+type App = { pkg: string; path: string };
+let apps: App[] = [];
+async function appsLoad() {
+  if (!adb) return log("connect a device first");
+  const o = await readText((await adb.subprocess.noneProtocol.spawn("pm list packages -f " + (chk("appssys") ? "" : "-3") + " 2>&1")).output);
+  apps = o.split("\n").map(l => /^package:(.+)=([^=]+)$/.exec(l.trim())).filter(Boolean).map(m => ({ path: m![1], pkg: m![2] })).sort((a, b) => a.pkg.localeCompare(b.pkg));
+  appsRender();
+}
+function appsRender() {
+  const f = ($("appsfilter") as HTMLInputElement).value.toLowerCase(); const box = $("appslist"); box.textContent = "";
+  const list = apps.filter(a => !f || a.pkg.toLowerCase().includes(f)).slice(0, 300);
+  $("appscount").textContent = list.length + " shown / " + apps.length + " total";
+  for (const a of list) {
+    const d = document.createElement("div"); d.style.cssText = "padding:3px 0;border-bottom:1px solid #eee;font-size:13px";
+    const n = document.createElement("span"); n.style.cssText = "display:inline-block;min-width:300px;font-family:monospace;word-break:break-all"; n.textContent = a.pkg; d.appendChild(n);
+    const btn = (t: string, fn: () => Promise<unknown>) => { const b = document.createElement("button"); b.textContent = t; b.onclick = async () => { try { await fn(); } catch (e) { log(t + " failed: " + e); } }; d.appendChild(b); };
+    btn("Open", async () => log("open " + a.pkg + ": " + await sh("monkey -p " + a.pkg + " -c android.intent.category.LAUNCHER 1 2>&1 | tail -1")));
+    btn("Stop", async () => { await sh("am force-stop " + a.pkg); log("stopped " + a.pkg); });
+    btn("Clear data", async () => { if (confirm("Clear ALL data of " + a.pkg + "?")) log("clear " + a.pkg + ": " + await sh("pm clear " + a.pkg)); });
+    btn("Disable", async () => log("disable " + a.pkg + ": " + await sh("pm disable-user --user 0 " + a.pkg + " 2>&1")));
+    btn("Enable", async () => log("enable " + a.pkg + ": " + await sh("pm enable " + a.pkg + " 2>&1")));
+    btn("Extract APK", async () => {
+      const paths = (await sh("pm path " + a.pkg)).split("\n").map(l => l.replace(/^package:/, "").trim()).filter(Boolean);
+      for (const [i, pth] of paths.entries()) { const sync = await adb!.sync(); try { await saveStream(a.pkg + (paths.length > 1 ? "-" + (pth.split("/").pop() ?? i) : ".apk"), sync.read(pth) as any); } finally { await sync.dispose(); } }
+      log("extracted " + paths.length + " file(s) of " + a.pkg);
+    });
+    btn("Uninstall", async () => { if (confirm("Uninstall " + a.pkg + "?")) { log("uninstall " + a.pkg + ": " + await sh("pm uninstall " + a.pkg + " 2>&1")); apps = apps.filter(x => x !== a); appsRender(); } });
+    box.appendChild(d);
+  }
+}
+$("appsload").onclick = appsLoad; ($("appsfilter") as HTMLInputElement).oninput = appsRender;
+
+// ======== suggestions: remember settings + auto-connect ========
+for (const id of ["scq", "scb", "scf", "scc"]) {
+  const el = $(id) as HTMLSelectElement; const v = localStorage.getItem("wa_" + id); if (v) el.value = v;
+  el.addEventListener("change", () => localStorage.setItem("wa_" + id, el.value));
+}
+const ac = $("autoconn") as HTMLInputElement; ac.checked = localStorage.getItem("wa_autoconn") === "1";
+ac.onchange = () => localStorage.setItem("wa_autoconn", ac.checked ? "1" : "0");
+async function tryAuto() { if (!ac.checked || adb || !mgr) return; const d = await mgr.getDevices(); if (d.length === 1) { log("auto-connecting to " + d[0].name); connectDevice(d[0]); } }
+navigator.usb?.addEventListener("connect", () => setTimeout(tryAuto, 800));
+setTimeout(tryAuto, 300);

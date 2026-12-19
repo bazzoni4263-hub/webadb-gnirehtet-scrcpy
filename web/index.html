@@ -17,22 +17,22 @@ button{cursor:pointer} button:disabled{cursor:default}
 #screenwrap:fullscreen{width:100vw;height:100vh;overflow:hidden}
 </style>
 <body>
-<div id=nav><h1>WebADB</h1><a data-nav="connect">Connection</a><a data-nav="gnirehtet">gnirehtet</a><a data-nav="scrcpy">Scrcpy</a><a data-nav="files">File Manager</a><a data-nav="shell">Shell</a><a data-nav="apk">Install APK</a><a data-nav="logcat">Logcat</a><a data-nav="info">Device Info</a><a data-nav="frame">Framebuffer</a><a data-nav="bug">Bug Report</a><a data-nav="power">Power</a><a data-nav="tcp">TCP/IP</a><a data-nav="packets">Packet Log</a><a data-nav="reverse">Reverse Tunnels</a><a data-nav="csterm">Codespace Terminal</a></div>
+<div id=nav><h1>WebADB</h1><a data-nav="connect">Connection</a><a data-nav="gnirehtet">gnirehtet</a><a data-nav="scrcpy">Scrcpy</a><a data-nav="files">File Manager</a><a data-nav="apps">Apps</a><a data-nav="quick">Quick Settings</a><a data-nav="shell">Shell</a><a data-nav="apk">Install APK</a><a data-nav="logcat">Logcat</a><a data-nav="info">Device Info</a><a data-nav="frame">Framebuffer</a><a data-nav="bug">Bug Report</a><a data-nav="power">Power</a><a data-nav="tcp">TCP/IP</a><a data-nav="packets">Packet Log</a><a data-nav="reverse">Reverse Tunnels</a><a data-nav="csterm">Codespace Terminal</a></div>
 <div id=main>
 <section data-tab=connect><h2>Connection</h2><div class=box>
 <p>Phone: USB debugging on, unlocked, USB mode File transfer. Use Chrome/Edge in its own tab.</p>
 <button id=c>Pair new USB device</button><div id=paired style="margin:6px 0"></div>
-<p><small>Everything else (scrcpy, files, shell, logcat...) uses this one USB connection. Close other WebADB tabs and local <code>adb</code>.</small></p></div></section>
+<p><label><input type=checkbox id=autoconn> Auto-connect when a paired phone is plugged in</label></p><p><small>Everything else (scrcpy, files, shell, logcat...) uses this one USB connection. Close other WebADB tabs and local <code>adb</code>.</small></p></div></section>
 
 <section data-tab=scrcpy><h2>Scrcpy</h2>
 <p><button id=m disabled>Start scrcpy</button> <button id=ms disabled>Stop scrcpy</button>
-<button id=kb disabled>Back</button> <button id=kh disabled>Home</button> <button id=kr disabled>Recents</button> <button id=rot disabled>Rotate</button>
+<button id=kb disabled>Back</button> <button id=kh disabled>Home</button> <button id=kr disabled>Recents</button> <button id=rot disabled>Rotate</button> <button id=scshot>Screenshot</button> <button id=screc>Record</button> <button id=scpaste>Paste text</button> <button id=scoff>Phone screen off</button>
 &nbsp; Size: <input id=scale type=range min=10 max=300 value=60 style="width:200px"> <span id=scaleval></span> <label><input type=checkbox id=scauto checked> Auto-fit to free space</label> <button id=scfit>Fit</button> <button id=sc100>Actual size</button> <button id=scfull>Full screen</button><br>
 Quality (applies on next Start): max size <select id=scq><option value=720>720</option><option value=1024>1024</option><option value=1600>1600</option><option value=2400>2400</option><option value=3200>3200</option><option value=0 selected>native (full resolution)</option></select>
 bitrate <select id=scb><option value=4>4 Mbps</option><option value=8>8 Mbps</option><option value=16 selected>16 Mbps</option><option value=24>24 Mbps</option><option value=32>32 Mbps</option><option value=48>48 Mbps</option><option value=64>64 Mbps</option></select>
 fps <select id=scf><option value=30>30</option><option value=60 selected>60</option><option value=90>90</option><option value=120>120</option></select>
 codec <select id=scc><option value=h264 selected>H.264</option><option value=h265>H.265 (sharper, needs support)</option><option value=av1>AV1 (rare)</option></select><br>
-<small>Click/drag the screen to touch, mouse wheel to scroll, click the screen then type to send keys.</small></p>
+<small>Click/drag = touch, wheel = scroll, <b>right-click = Back</b>, <b>middle-click = Home</b>, click the screen then type to send keys, <b>Ctrl+V</b> pastes your clipboard into the phone.</small></p>
 <div id=screenwrap style="background:#000;overflow:auto;display:flex;align-items:center;height:calc(100vh - 250px);min-height:320px"><canvas id=screen style="width:60%;background:#000;flex:none;margin:auto"></canvas></div></section>
 
 <section data-tab=files><h2>File Manager</h2>
@@ -72,6 +72,21 @@ codec <select id=scc><option value=h264 selected>H.264</option><option value=h26
 </section>
 <section data-tab=shell><h2>Shell</h2><button id=sh disabled>Open adb shell</button>
 <div id=adbterm style="height:420px;background:#000;margin:6px 0"></div></section>
+<section data-tab=apps><h2>Apps</h2><div class=box>
+<button id=appsload disabled>Load apps</button> <label><input type=checkbox id=appssys> include system apps</label>
+Filter <input id=appsfilter style="width:30%"> <small id=appscount></small></div>
+<div id=appslist></div></section>
+
+<section data-tab=quick><h2>Quick Settings</h2>
+<div class=box><div id=qsbox></div></div>
+<div class=box>Brightness <input type=range id=qsbright min=1 max=255 value=128 style="width:200px">
+&nbsp; Screen timeout <select id=qstimeout><option value=15000>15 s</option><option value=30000>30 s</option><option value=60000>1 min</option><option value=300000>5 min</option><option value=1800000>30 min</option><option value=2147483647>never</option></select></div>
+<div class=box>Density (dpi) <input id=qsdensv placeholder="420" style="width:70px"> <button id=qsdens>Set</button><button id=qsdensr>Reset</button>
+&nbsp; Resolution <input id=qssizev placeholder="1080x2400" style="width:110px"> <button id=qssize>Set</button><button id=qssizer>Reset</button></div>
+<div class=box>Send text <input id=qstextv style="width:30%"> <button id=qstext>Send</button><br>
+Open URL <input id=qsurlv placeholder="https://..." style="width:30%"> <button id=qsurl>Open</button><br>
+Dial <input id=qsdialv placeholder="number" style="width:30%"> <button id=qsdial>Dial</button></div></section>
+
 <section data-tab=apk><h2>Install APK</h2>
 <div id=apkzone style="border:2px dashed #bbb;border-radius:6px;padding:8px">
 <button type=button onclick="document.getElementById('apkpick').click()">Choose APK files</button><input type=file id=apkpick accept=".apk" multiple hidden>

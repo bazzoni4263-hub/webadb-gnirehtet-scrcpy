@@ -32,10 +32,12 @@ Ports tab -> port **8080** -> click the **globe** icon (opens its own Chrome/Edg
 ### 5. In the page
 The page has a left sidebar like app.webadb.com. Everything shares one USB connection.
 
-1. **Connection** -> **Pair new USB device** -> pick the phone -> tap **Allow USB debugging** (tick "Always allow").
+1. **Connection** -> tick **Auto-connect** (optional) -> **Pair new USB device** -> pick the phone -> tap **Allow USB debugging** (tick "Always allow").
 2. **gnirehtet** -> **Install gnirehtet app** (first time) -> **Start gnirehtet** -> accept the VPN prompt. Keep the tab open.
-3. **Scrcpy** -> Start. Click/drag = touch, wheel = scroll, click then type = keys. Back/Home/Recents/Rotate, Size slider.
+3. **Scrcpy** -> Start. Extras: Screenshot, Record (WebM), Paste text (or Ctrl+V), Phone screen off, right-click = Back, middle-click = Home, auto-fit, full screen; quality settings are remembered. Click/drag = touch, wheel = scroll, click then type = keys. Back/Home/Recents/Rotate, Size slider.
 4. **File Manager**: starts at `/sdcard`. Click folders, double-click to preview, tick items to Download/Rename/Delete, New folder, Upload files/folder, drag and drop. Rooted: tick **Use root (su)**.
+4b. **Apps**: list user (or all) apps, Open, Stop, Clear data, Disable/Enable, Extract APK, Uninstall.
+4c. **Quick Settings**: Wi-Fi, data, Bluetooth, airplane, stay awake, show touches, animations, dark mode, brightness, screen timeout, density/resolution (with reset), send text, open URL, dial.
 5. **Shell**: interactive `adb shell` on the phone.
 6. **Install APK**: choose or drag `.apk` files -> Install (optionally with root). Split apps, list installed apps, uninstall.
 7. **Logcat**: choose buffer/format/level, Start, regex filter, pause, save, clear.
