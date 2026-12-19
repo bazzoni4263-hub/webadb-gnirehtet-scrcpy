@@ -149,7 +149,7 @@ const touch = (action: AndroidMotionEventAction, e: PointerEvent, pressure: numb
 };
 let down = false;
 canvas.addEventListener("contextmenu", e => e.preventDefault());
-canvas.addEventListener("pointerdown", e => { if (e.button === 2) { e.preventDefault(); press(AndroidKeyCode.AndroidBack).catch(() => {}); return; } if (e.button === 1) { e.preventDefault(); press(AndroidKeyCode.AndroidHome).catch(() => {}); return; } canvas.focus(); canvas.setPointerCapture(e.pointerId); down = true; touch(AndroidMotionEventAction.Down, e, 1); });
+canvas.addEventListener("pointerdown", e => { if (e.button === 2 && kbState.mouse) { e.preventDefault(); press(AndroidKeyCode.AndroidBack).catch(() => {}); return; } if (e.button === 1 && kbState.mouse) { e.preventDefault(); press(AndroidKeyCode.AndroidHome).catch(() => {}); return; } if (e.button !== 0) return; canvas.focus(); canvas.setPointerCapture(e.pointerId); down = true; touch(AndroidMotionEventAction.Down, e, 1); });
 canvas.addEventListener("pointermove", e => { if (down) touch(AndroidMotionEventAction.Move, e, 1); });
 canvas.addEventListener("pointerup", e => { if (down) { down = false; touch(AndroidMotionEventAction.Up, e, 0); } });
 canvas.addEventListener("pointercancel", e => { if (down) { down = false; touch(AndroidMotionEventAction.Up, e, 0); } });
@@ -170,8 +170,8 @@ const special: Record<string, number> = { Enter: AndroidKeyCode.Enter, Backspace
   Escape: AndroidKeyCode.AndroidBack, ArrowUp: AndroidKeyCode.ArrowUp, ArrowDown: AndroidKeyCode.ArrowDown,
   ArrowLeft: AndroidKeyCode.ArrowLeft, ArrowRight: AndroidKeyCode.ArrowRight, Delete: AndroidKeyCode.Delete };
 canvas.addEventListener("keydown", e => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") { e.preventDefault(); pasteToPhone(); return; }
-  if (!scrcpy?.controller || e.ctrlKey || e.metaKey) return;
+  if (kbState.typing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") { e.preventDefault(); pasteToPhone(); return; }
+  if (!kbState.typing || !scrcpy?.controller || e.ctrlKey || e.metaKey) return;
   if (special[e.key] !== undefined) { e.preventDefault(); press(special[e.key]).catch(err => log("key: " + err)); }
   else if (e.key.length === 1) { e.preventDefault(); scrcpy.controller.injectText(e.key).catch(err => log("text: " + err)); }
 });
@@ -1019,3 +1019,82 @@ document.querySelectorAll<HTMLElement>("[data-lcp]").forEach(b => b.onclick = ()
 const darkOn = () => document.documentElement.classList.toggle("dark", localStorage.getItem("wa_dark") === "1");
 darkOn();
 $("darktoggle").onclick = () => { localStorage.setItem("wa_dark", localStorage.getItem("wa_dark") === "1" ? "0" : "1"); darkOn(); };
+
+// ======== mouse + keyboard shortcuts (configurable) ========
+type Bind = { combo: string; action: string; arg: string; on: boolean };
+const KB_ACTIONS: [string, string, boolean][] = [
+  ["back", "Back", false], ["home", "Home", false], ["recents", "Recents", false], ["power", "Power button", false],
+  ["volup", "Volume up", false], ["voldown", "Volume down", false], ["mute", "Mute", false], ["wake", "Wake", false], ["sleep", "Sleep", false],
+  ["rotate", "Rotate screen", false], ["notif", "Open notifications", false], ["qs", "Open quick settings", false], ["collapse", "Close panels", false],
+  ["shot", "Screenshot (mirror)", false], ["record", "Start/stop recording", false], ["full", "Toggle full screen", false],
+  ["paste", "Paste clipboard", false], ["scroff", "Phone screen off/on", false],
+  ["keycode", "Send Android keycode (number)", true], ["text", "Type text", true], ["shell", "Run shell command", true], ["url", "Open URL", true],
+];
+const DEFAULT_BINDS: Bind[] = [
+  { combo: "Alt+B", action: "back", arg: "", on: true }, { combo: "Alt+H", action: "home", arg: "", on: true }, { combo: "Alt+A", action: "recents", arg: "", on: true },
+  { combo: "Alt+P", action: "power", arg: "", on: true }, { combo: "Alt+ArrowUp", action: "volup", arg: "", on: true }, { combo: "Alt+ArrowDown", action: "voldown", arg: "", on: true },
+  { combo: "Alt+O", action: "rotate", arg: "", on: true }, { combo: "Alt+N", action: "notif", arg: "", on: true }, { combo: "Alt+S", action: "shot", arg: "", on: true },
+  { combo: "Alt+Enter", action: "full", arg: "", on: true },
+];
+const kbState: { keys: boolean; mouse: boolean; typing: boolean; binds: Bind[] } = { keys: true, mouse: true, typing: true, binds: DEFAULT_BINDS.map(b => ({ ...b })) };
+try { const st = JSON.parse(localStorage.getItem("wa_kb") ?? "null"); if (st) { kbState.keys = st.keys !== false; kbState.mouse = st.mouse !== false; kbState.typing = st.typing !== false; if (Array.isArray(st.binds)) kbState.binds = st.binds; } } catch {}
+const kbSave = () => localStorage.setItem("wa_kb", JSON.stringify(kbState));
+const comboOf = (e: KeyboardEvent): string => {
+  if (["Control", "Alt", "Shift", "Meta", "AltGraph"].includes(e.key)) return "";
+  const k = e.code.startsWith("Key") ? e.code.slice(3) : e.code.startsWith("Digit") ? e.code.slice(5) : e.key === " " ? "Space" : e.key.length === 1 ? e.key.toUpperCase() : e.key;
+  return [e.ctrlKey ? "Ctrl" : "", e.altKey ? "Alt" : "", e.shiftKey ? "Shift" : "", e.metaKey ? "Meta" : "", k].filter(Boolean).join("+");
+};
+async function runAction(a: string, arg: string) {
+  const c = scrcpy?.controller;
+  const key = (code: number) => (c ? press(code) : sh("input keyevent " + code).then(() => {}));
+  try {
+    switch (a) {
+      case "back": return key(AndroidKeyCode.AndroidBack); case "home": return key(AndroidKeyCode.AndroidHome); case "recents": return key(AndroidKeyCode.AndroidAppSwitch);
+      case "power": return key(26); case "volup": return key(24); case "voldown": return key(25); case "mute": return key(164); case "wake": return key(224); case "sleep": return key(223);
+      case "rotate": return c ? c.rotateDevice() : log("start scrcpy first");
+      case "notif": return c ? c.expandNotificationPanel() : void (await sh("cmd statusbar expand-notifications"));
+      case "qs": return c ? c.expandSettingPanel() : void (await sh("cmd statusbar expand-settings"));
+      case "collapse": return c ? c.collapseNotificationPanel() : void (await sh("cmd statusbar collapse"));
+      case "shot": $("scshot").click(); return; case "record": $("screc").click(); return; case "full": $("scfull").click(); return;
+      case "paste": return pasteToPhone(); case "scroff": $("scoff").click(); return;
+      case "keycode": return key(+arg || 0);
+      case "text": return c ? c.injectText(arg) : log("start scrcpy first");
+      case "shell": log("[shortcut] " + (await sh(arg + " 2>&1") || "ok")); return;
+      case "url": await sh("am start -a android.intent.action.VIEW -d " + q(arg)); return;
+    }
+  } catch (e) { log("shortcut failed: " + e); }
+}
+let capturing: ((combo: string) => void) | undefined;
+document.addEventListener("keydown", e => {
+  if (capturing) { e.preventDefault(); e.stopPropagation(); if (e.key === "Escape") { capturing(""); capturing = undefined; return; } const c = comboOf(e); if (c) { capturing(c); capturing = undefined; } return; }
+  if (!kbState.keys || !adb) return;
+  const t = e.target as HTMLElement | null;
+  if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable || t.closest?.(".xterm"))) return;
+  const c = comboOf(e); if (!c) return;
+  const b = kbState.binds.find(x => x.on && x.combo === c);
+  if (b) { e.preventDefault(); e.stopPropagation(); runAction(b.action, b.arg); }
+}, true);
+function kbRender() {
+  ($("ksmouse") as HTMLInputElement).checked = kbState.mouse; ($("kskeys") as HTMLInputElement).checked = kbState.keys; ($("kstype") as HTMLInputElement).checked = kbState.typing;
+  const box = $("ksrows"); box.textContent = "";
+  kbState.binds.forEach((b, i) => {
+    const row = document.createElement("div"); row.style.cssText = "padding:3px 0;border-bottom:1px solid #eee";
+    const on = document.createElement("input"); on.type = "checkbox"; on.checked = b.on; on.title = "enabled"; on.onchange = () => { b.on = on.checked; kbSave(); };
+    const key = document.createElement("button"); key.textContent = b.combo || "(set key)"; key.style.minWidth = "130px";
+    key.onclick = () => { key.textContent = "press keys... (Esc = cancel)"; capturing = c => { if (c) { b.combo = c; kbSave(); } kbRender(); }; };
+    const sel = document.createElement("select"); KB_ACTIONS.forEach(([v, l]) => sel.appendChild(new Option(l, v))); sel.value = b.action;
+    const arg = document.createElement("input"); arg.value = b.arg; arg.style.width = "220px";
+    const needsArg = () => KB_ACTIONS.find(a => a[0] === sel.value)?.[2] ?? false;
+    const sync = () => { arg.style.display = needsArg() ? "" : "none"; arg.placeholder = sel.value === "keycode" ? "e.g. 24" : sel.value === "shell" ? "shell command" : sel.value === "url" ? "https://..." : "text"; };
+    sel.onchange = () => { b.action = sel.value; sync(); kbSave(); }; arg.oninput = () => { b.arg = arg.value; kbSave(); }; sync();
+    const del = document.createElement("button"); del.textContent = "Delete"; del.onclick = () => { kbState.binds.splice(i, 1); kbSave(); kbRender(); };
+    [on, document.createTextNode(" "), key, document.createTextNode(" "), sel, document.createTextNode(" "), arg, document.createTextNode(" "), del].forEach(n => row.appendChild(n));
+    box.appendChild(row);
+  });
+}
+($("ksmouse") as HTMLInputElement).onchange = e => { kbState.mouse = (e.target as HTMLInputElement).checked; kbSave(); };
+($("kskeys") as HTMLInputElement).onchange = e => { kbState.keys = (e.target as HTMLInputElement).checked; kbSave(); };
+($("kstype") as HTMLInputElement).onchange = e => { kbState.typing = (e.target as HTMLInputElement).checked; kbSave(); };
+$("ksadd").onclick = () => { kbState.binds.push({ combo: "", action: "shell", arg: "", on: true }); kbSave(); kbRender(); };
+$("ksreset").onclick = () => { if (confirm("Reset all keyboard shortcuts to the defaults?")) { kbState.binds = DEFAULT_BINDS.map(b => ({ ...b })); kbSave(); kbRender(); } };
+kbRender();
