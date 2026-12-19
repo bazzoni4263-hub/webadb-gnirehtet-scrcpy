@@ -116,7 +116,7 @@ $("m").onclick = async () => {
     log("pushing scrcpy server...");
     const bytes = new Uint8Array(await (await fetch("/scrcpy-server-v" + SERVER_VERSION)).arrayBuffer());
     await AdbScrcpyClient.pushServer(adb!, new ReadableStream({ start(c) { c.enqueue(bytes); c.close(); } }) as any, SERVER_PATH);
-    const options = new AdbScrcpyOptions3_3_3({ audio: false, control: true, maxSize: 1024, videoBitRate: 4_000_000 } as any);
+    const options = new AdbScrcpyOptions3_3_3({ audio: false, control: true, maxSize: +($("scq") as HTMLSelectElement).value, videoBitRate: +($("scb") as HTMLSelectElement).value * 1_000_000 } as any);
     log("starting scrcpy...");
     scrcpy = await AdbScrcpyClient.start(adb!, SERVER_PATH, options);
     scrcpy.output.pipeTo(new WritableStream({ write: (l: string) => { log("[scrcpy] " + l); } }) as any).catch(() => {});
@@ -126,7 +126,7 @@ $("m").onclick = async () => {
     video.stream.pipeTo(decoder.writable).catch(e => log("video stream ended: " + e));
     scrcpy.exited.then(() => { log("scrcpy stopped"); scrcpy = undefined; });
     vw = video.width; vh = video.height;
-    video.sizeChanged(({ width, height }) => { vw = width; vh = height; });
+    video.sizeChanged(({ width, height }) => { vw = width; vh = height; layoutFull(); });
     log("mirroring with control: click/drag to touch, scroll wheel, type to send keys");
   } catch (e) { log("scrcpy failed: " + e); scrcpy = undefined; }
 };
@@ -177,8 +177,25 @@ canvas.addEventListener("keydown", e => {
 // ---- rotate / resize ----
 $("rot").onclick = () => scrcpy?.controller?.rotateDevice().catch(e => log("rotate: " + e)) ?? log("start scrcpy first");
 const scale = $("scale") as HTMLInputElement;
-const applyScale = () => { canvas.style.width = scale.value + "%"; $("scaleval").textContent = scale.value + "%"; };
+const screenWrap = $("screenwrap");
+const applyScale = () => { if (document.fullscreenElement === screenWrap) return; canvas.style.width = scale.value + "%"; canvas.style.height = ""; $("scaleval").textContent = scale.value + "%"; };
 scale.oninput = applyScale; applyScale();
+function layoutFull() {
+  if (document.fullscreenElement !== screenWrap || !vw || !vh) return;
+  const k = Math.min(window.innerWidth / vw, window.innerHeight / vh);
+  canvas.style.width = Math.floor(vw * k) + "px"; canvas.style.height = Math.floor(vh * k) + "px";
+}
+$("scfull").onclick = async () => {
+  try { if (document.fullscreenElement) await document.exitFullscreen(); else { await screenWrap.requestFullscreen(); canvas.focus(); } }
+  catch (e) { log("fullscreen failed: " + e); }
+};
+document.addEventListener("fullscreenchange", () => { if (document.fullscreenElement === screenWrap) layoutFull(); else applyScale(); });
+window.addEventListener("resize", layoutFull);
+$("scfit").onclick = () => {
+  if (!vw || !vh) return; const avail = Math.min(screenWrap.clientWidth - 4, (window.innerHeight * 0.85) * vw / vh);
+  scale.value = String(Math.min(300, Math.max(10, Math.floor(avail * 100 / screenWrap.clientWidth)))); applyScale();
+};
+$("sc100").onclick = () => { if (!vw) return; scale.value = String(Math.min(300, Math.max(10, Math.round(vw * 100 / screenWrap.clientWidth)))); applyScale(); };
 
 // ---- terminals (xterm.js) ----
 function makeTerm(host: HTMLElement) {

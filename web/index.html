@@ -14,6 +14,7 @@ button{cursor:pointer} button:disabled{cursor:default}
 #logbar{border-top:2px solid #ccc;margin-top:14px;padding-top:6px}
 .pwgrid button{margin:3px;padding:8px 12px} .pwdanger button{background:#fdecea;border:1px solid #e0a09a}
 @media(max-width:700px){body{flex-direction:column}#nav{width:auto;height:auto;position:static;display:flex;flex-wrap:wrap}}
+#screenwrap:fullscreen{width:100vw;height:100vh;overflow:hidden}
 </style>
 <body>
 <div id=nav><h1>WebADB</h1><a data-nav="connect">Connection</a><a data-nav="gnirehtet">gnirehtet</a><a data-nav="scrcpy">Scrcpy</a><a data-nav="files">File Manager</a><a data-nav="shell">Shell</a><a data-nav="apk">Install APK</a><a data-nav="logcat">Logcat</a><a data-nav="info">Device Info</a><a data-nav="frame">Framebuffer</a><a data-nav="bug">Bug Report</a><a data-nav="power">Power</a><a data-nav="tcp">TCP/IP</a><a data-nav="packets">Packet Log</a><a data-nav="reverse">Reverse Tunnels</a><a data-nav="csterm">Codespace Terminal</a></div>
@@ -26,9 +27,10 @@ button{cursor:pointer} button:disabled{cursor:default}
 <section data-tab=scrcpy><h2>Scrcpy</h2>
 <p><button id=m disabled>Start scrcpy</button> <button id=ms disabled>Stop scrcpy</button>
 <button id=kb disabled>Back</button> <button id=kh disabled>Home</button> <button id=kr disabled>Recents</button> <button id=rot disabled>Rotate</button>
-&nbsp; Size: <input id=scale type=range min=20 max=100 value=60> <span id=scaleval></span><br>
+&nbsp; Size: <input id=scale type=range min=10 max=300 value=60 style="width:200px"> <span id=scaleval></span> <button id=scfit>Fit</button> <button id=sc100>Actual size</button> <button id=scfull>Full screen</button><br>
+Quality (applies on next Start): max size <select id=scq><option value=720>720</option><option value=1024 selected>1024</option><option value=1600>1600</option><option value=2400>2400</option><option value=0>native</option></select> bitrate <select id=scb><option value=2>2 Mbps</option><option value=4 selected>4 Mbps</option><option value=8>8 Mbps</option><option value=16>16 Mbps</option></select><br>
 <small>Click/drag the screen to touch, mouse wheel to scroll, click the screen then type to send keys.</small></p>
-<div style="text-align:center"><canvas id=screen style="width:60%;background:#000"></canvas></div></section>
+<div id=screenwrap style="text-align:center;background:#000;overflow:auto;display:flex;align-items:center;min-height:120px"><canvas id=screen style="width:60%;background:#000;flex:none;margin:auto"></canvas></div></section>
 
 <section data-tab=files><h2>File Manager</h2>
 <style>
