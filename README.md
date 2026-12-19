@@ -24,7 +24,7 @@ bash start.sh
 sleep 2
 tail /tmp/relay.log /tmp/bridge.log      # expect: "listening on 8080 (ui + /ws)"
 ```
-If you re-run it: `pkill -f bridge/server.js; pkill -f "gnirehtet relay"; bash start.sh`
+Stop everything with `bash stop.sh`. `start.sh` already runs it first, so re-running `bash start.sh` is a safe restart.
 
 ### 4. Open the page
 Ports tab -> port **8080** -> click the **globe** icon (opens its own Chrome/Edge tab; the VS Code preview blocks USB). Keep the port **Private**.
